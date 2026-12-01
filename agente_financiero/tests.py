@@ -410,6 +410,17 @@ class TestGenerarAlertas:
         from ia_gateway.servicios import ResultadoIA
         return ResultadoIA(texto=texto, modelo=MagicMock(), continuaciones=0, uso=MagicMock())
 
+    def test_lista_vacia_de_la_ia_usa_el_respaldo(self, usuario, cat_egreso):
+        self._datos_con_situacion(usuario, cat_egreso)
+        with patch("agente_financiero.alertas_service.completar", return_value=self._resultado("[]")):
+            alertas = generar_alertas(usuario)
+        assert len(alertas) >= 1
+        assert alertas[0]["titulo"] == "Aviso financiero"
+
+    def test_iconos_sin_emojis(self):
+        from agente_financiero.alertas_service import TIPOS_ALERTA
+        assert all(m["icono"].replace("-", "").isalpha() and m["icono"].isascii() for m in TIPOS_ALERTA.values())
+
     def test_con_ia_usa_el_gateway(self, usuario, cat_egreso):
         self._datos_con_situacion(usuario, cat_egreso)
         respuesta = self._resultado('[{"tipo": "info", "titulo": "Test", "mensaje": "Test msg", "accion": null}]')

@@ -11,11 +11,11 @@ from .recolector import RecolectorDatos
 logger = logging.getLogger(__name__)
 
 TIPOS_ALERTA = {
-    "critica": {"color": "#ef4444", "icono": "🚨"},
-    "advertencia": {"color": "#f97316", "icono": "⚠️"},
-    "info": {"color": "#3b82f6", "icono": "💡"},
-    "logro": {"color": "#22c55e", "icono": "🏆"},
-    "consejo": {"color": "#a855f7", "icono": "✨"},
+    "critica": {"color": "#ef4444", "icono": "siren"},
+    "advertencia": {"color": "#f97316", "icono": "triangle-alert"},
+    "info": {"color": "#3b82f6", "icono": "lightbulb"},
+    "logro": {"color": "#22c55e", "icono": "trophy"},
+    "consejo": {"color": "#a855f7", "icono": "sparkles"},
 }
 
 MAX_ALERTAS = 5
@@ -198,7 +198,7 @@ def generar_alertas(usuario) -> list[dict]:
         logger.error(f"[GASTU Alertas] Error generando alertas con IA: {e}")
         return _alertas_fallback(situaciones)
 
-    if not isinstance(alertas_raw, list) or not all(isinstance(a, dict) for a in alertas_raw):
+    if not isinstance(alertas_raw, list) or not alertas_raw or not all(isinstance(a, dict) for a in alertas_raw):
         logger.error("[GASTU Alertas] La IA no devolvio una lista de alertas valida.")
         return _alertas_fallback(situaciones)
 
