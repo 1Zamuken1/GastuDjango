@@ -71,7 +71,11 @@ CSRF_TRUSTED_ORIGINS=http://TU_IP_PUBLICA,https://tudominio.com
 
 # Base de datos (con Docker Compose se conecta al contenedor db)
 USE_SQLITE=False
-DATABASE_URL=postgresql://gastu_user:gastu_password123@db:5432/gastu_db
+DATABASE_URL=postgresql://gastu_user:CONTRASENA_SEGURA@db:5432/gastu_db
+POSTGRES_PASSWORD=CONTRASENA_SEGURA   # la misma de DATABASE_URL
+
+# Superusuario inicial: sin esta variable no se crea
+DJANGO_SUPERUSER_PASSWORD=CONTRASENA_SEGURA_ADMIN
 
 # Redis local en Docker
 REDIS_URL=redis://redis:6379/0

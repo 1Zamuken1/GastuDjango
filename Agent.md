@@ -659,8 +659,6 @@ Todos los modelos nuevos deben heredar de `ModeloBase`. `ahorros/models.py`, `pr
 
 | Archivo | Bug | Estado |
 |---|---|---|
-| `deploy/create_superuser.py` | Usa `Admin123!` si falta `DJANGO_SUPERUSER_PASSWORD` | Pendiente |
-| `docker-compose.yml` | `POSTGRES_PASSWORD` tiene un valor por defecto en el repo | Pendiente |
 | `panel_admin/services.py` | La importación CSV no asigna `icono` (las categorías quedan con `tag`) | Pendiente |
 | `movimientos/views_api.py` | Decidir approach de seguridad para el Agente (CSRF vs Token) | En discusión |
 
