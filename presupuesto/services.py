@@ -347,6 +347,11 @@ def _es_fila_de_ahorro(texto, categoria, egreso, cats_ahorro, metas) -> bool:
     return any(palabra in nombre for nombre in nombres for palabra in PALABRAS_AHORRO)
 
 
+def _se_solapa(presupuesto, inicio, fin) -> bool:
+    """True si el rango del presupuesto toca el mes [inicio, fin]."""
+    return presupuesto.fecha_fin >= inicio and presupuesto.fecha_inicio <= fin
+
+
 def _operacion_para(usuario, categoria, monto, inicio, fin, hoy):
     """Decide si la categoria se actualiza, se renueva o se crea, y valida la regla.
 
@@ -357,6 +362,13 @@ def _operacion_para(usuario, categoria, monto, inicio, fin, hoy):
         .order_by("-fecha_fin", "-pk").first()
     )
     if vigente is not None:
+        if not _se_solapa(vigente, inicio, fin):
+            # Un presupuesto de otro mes (por ejemplo el actual al planear el siguiente)
+            # no se toca: se renueva cuando termine.
+            raise ReglaPresupuestoError(
+                f"Ya tienes un presupuesto activo hasta el {vigente.fecha_fin.day} "
+                f"{MESES_CORTOS[vigente.fecha_fin.month]}; podrás renovarlo cuando termine."
+            )
         validar_presupuesto(
             usuario, categoria, monto, vigente.fecha_inicio, vigente.fecha_fin,
             excluir_id=vigente.pk, fecha_fin_original=vigente.fecha_fin, hoy=hoy,
@@ -453,18 +465,19 @@ def aplicar_plan_presupuestos(usuario, datos, hoy=None) -> list:
     se aplica ninguna.
     """
     hoy = hoy or timezone.localdate()
+    periodo = (date.fromisoformat(datos["periodo"]["inicio"]), date.fromisoformat(datos["periodo"]["fin"]))
     aplicados = []
     with transaction.atomic():
         for fila in datos["filas"]:
             nombre = fila.get("categoria_nombre") or "una categoría"
             try:
-                aplicados.append(_aplicar_fila(usuario, fila, hoy))
+                aplicados.append(_aplicar_fila(usuario, fila, periodo, hoy))
             except ReglaPresupuestoError as exc:
                 raise ReglaPresupuestoError(f"{nombre}: {exc}") from exc
     return aplicados
 
 
-def _aplicar_fila(usuario, fila, hoy):
+def _aplicar_fila(usuario, fila, periodo, hoy):
     cambio = "El presupuesto cambió desde que se preparó el plan. Pide a Gastu que lo prepare de nuevo."
     categoria = Categoria.objects.filter(
         pk=fila["categoria_id"], tipo="EGRESO", activo=True, es_sistema=False,
@@ -480,7 +493,7 @@ def _aplicar_fila(usuario, fila, hoy):
         presupuesto = Presupuesto.objects.select_for_update().filter(
             pk=fila["presupuesto_id"], usuario=usuario, categoria=categoria, is_activo=True, fecha_fin__gte=hoy,
         ).first()
-        if presupuesto is None:
+        if presupuesto is None or not _se_solapa(presupuesto, *periodo):
             raise ReglaPresupuestoError(cambio)
         validar_presupuesto(
             usuario, categoria, monto, presupuesto.fecha_inicio, presupuesto.fecha_fin,

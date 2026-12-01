@@ -190,4 +190,7 @@ def _aplicar_plan_presupuestos(usuario, datos) -> str:
     except ReglaPresupuestoError as exc:
         raise ErrorAccion(str(exc)) from exc
     mes = NOMBRES_MES[datetime.fromisoformat(datos["periodo"]["inicio"]).month]
-    return f"Listo: {len(aplicados)} presupuestos aplicados para {mes}."
+    n = len(aplicados)
+    if n == 1:
+        return f"Listo: 1 presupuesto aplicado para {mes}."
+    return f"Listo: {n} presupuestos aplicados para {mes}."

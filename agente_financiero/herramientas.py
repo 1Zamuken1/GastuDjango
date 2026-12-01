@@ -545,8 +545,9 @@ class EjecutorHerramientas:
         if lleno:
             return lleno
         if anio is None:
-            # "enero" dicho en diciembre es el enero que viene.
-            anio = self.hoy.year + (1 if mes and mes < self.hoy.month else 0)
+            # "enero" o "febrero" dichos en noviembre o diciembre son los del año que viene;
+            # cualquier otro mes es del año actual (si ya pasó, el plan se rechaza).
+            anio = self.hoy.year + (1 if mes in (1, 2) and self.hoy.month in (11, 12) else 0)
         mes = mes or self.hoy.month
         filas = [
             {"texto": limpiar_texto(f["texto"], MAX_TEXTO_FILA) or limpiar_texto(f["categoria"], MAX_TEXTO_FILA),

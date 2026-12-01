@@ -181,3 +181,38 @@ def test_plan_gasto_parecido_a_ahorro_sigue_siendo_gasto(usuario, cats):
     plan = _plan(usuario, [_fila("Educación", "Educación", 150000)])
     assert plan["ahorro"] == []
     assert plan["filas"][0]["categoria_id"] == educacion.pk
+
+
+def test_plan_mes_futuro_no_toca_el_actual(usuario, cats):
+    hoy = date(2026, 12, 10)
+    diciembre = Presupuesto.objects.create(
+        usuario=usuario, categoria=cats["Salud"], limite=Decimal("500000"),
+        fecha_inicio=date(2026, 12, 1), fecha_fin=date(2026, 12, 31), is_activo=True,
+    )
+    plan = construir_plan_presupuestos(
+        usuario, [_fila("Salud", "Salud", 100000), _fila("Bus", "Transporte", 80000)], 1, 2027, hoy=hoy,
+    )
+    assert [f["categoria_nombre"] for f in plan["filas"]] == ["Transporte"]
+    assert plan["omitidas"] == [{
+        "texto": "Salud",
+        "motivo": "Ya tienes un presupuesto activo hasta el 31 dic; podrás renovarlo cuando termine.",
+    }]
+    aplicar_plan_presupuestos(usuario, plan, hoy=hoy)
+    diciembre.refresh_from_db()
+    assert diciembre.limite == Decimal("500000") and diciembre.is_activo
+    assert Presupuesto.objects.filter(usuario=usuario, categoria=cats["Salud"]).count() == 1
+
+
+def test_plan_actualiza_presupuesto_que_se_solapa(usuario, cats):
+    hoy = date(2026, 12, 1)
+    personalizado = Presupuesto.objects.create(
+        usuario=usuario, categoria=cats["Salud"], limite=Decimal("500000"),
+        fecha_inicio=date(2026, 11, 15), fecha_fin=date(2026, 12, 15), is_activo=True,
+    )
+    plan = construir_plan_presupuestos(usuario, [_fila("Salud", "Salud", 300000)], 12, 2026, hoy=hoy)
+    fila = plan["filas"][0]
+    assert fila["operacion"] == "ACTUALIZAR" and fila["presupuesto_id"] == personalizado.pk
+    assert (fila["inicio"], fila["fin"]) == ("2026-11-15", "2026-12-15")
+    aplicar_plan_presupuestos(usuario, plan, hoy=hoy)
+    personalizado.refresh_from_db()
+    assert personalizado.limite == Decimal("300000")

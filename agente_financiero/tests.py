@@ -1422,3 +1422,25 @@ def test_confirmar_plan_falla_si_cambio_el_estado(client_auto, usuario, cats_pla
     assert AccionPendiente.objects.get(token=token).estado == AccionPendiente.Estado.FALLIDA
     assert not Presupuesto.objects.filter(usuario=usuario, categoria=cats_plan["Transporte"]).exists()
     assert Presupuesto.objects.filter(usuario=usuario).count() == 1
+
+
+def test_plan_mes_sin_anio(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    e.hoy = date(2026, 11, 20)
+    res = _datos(e.ejecutar("preparar_plan_presupuestos", {"filas": [{"texto": "Bus", "categoria": "Transporte", "monto": 80000}], "mes": 2}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert e.tarjetas[0]["resumen"].startswith("Presupuestos de febrero 2027:")
+
+    pasado = EjecutorHerramientas(usuario)
+    pasado.hoy = date(2026, 12, 10)
+    res = json.loads(pasado.ejecutar("preparar_plan_presupuestos", {"filas": [{"texto": "Bus", "categoria": "Transporte", "monto": 80000}], "mes": 3}))
+    assert "Ese mes ya pasó" in res["error"]
+    assert pasado.tarjetas == []
+
+
+def test_confirmar_plan_de_una_fila_usa_singular(client_auto, usuario, cats_plan):
+    from presupuesto.services import NOMBRES_MES
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000)))
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.json()["mensaje"] == f"Listo: 1 presupuesto aplicado para {NOMBRES_MES[timezone.localdate().month]}."
