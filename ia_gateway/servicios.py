@@ -309,30 +309,3 @@ def probar_proveedor(proveedor) -> tuple[bool, str]:
         logger.warning("Prueba de proveedor %s fallo: %s", proveedor.slug, type(exc).__name__)
         return False, type(exc).__name__
     return True, f"Respondió {modelo.identificador}"
-
-
-def probar_proveedor(proveedor) -> tuple[bool, str]:
-    """Llamada minima al primer modelo activo del proveedor; el detalle nunca incluye la key."""
-    modelo = proveedor.modelos.filter(activo=True, retirado_en__isnull=True).order_by("orden", "id").first()
-    if modelo is None:
-        return False, "Sin modelos activos"
-    api_key = proveedor.api_key
-    if not api_key:
-        return False, "Sin key configurada"
-    try:
-        obtener_adaptador(proveedor.tipo_adaptador).completar(
-            url_base=proveedor.url_base,
-            api_key=api_key,
-            modelo=modelo.identificador,
-            mensajes=[{"role": "user", "content": "Responde solo: ok"}],
-            tools=None,
-            formato_json=False,
-            max_tokens=20,
-            temperatura=0,
-            opciones=modelo.opciones_extra,
-            timeout=15,
-        )
-    except Exception as exc:
-        logger.warning("La prueba del proveedor %s fallo: %s", proveedor.slug, type(exc).__name__)
-        return False, type(exc).__name__
-    return True, f"Respondió {modelo.identificador}"

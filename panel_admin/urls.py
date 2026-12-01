@@ -41,4 +41,4 @@ urlpatterns = [
     path('ia/modelos/orden/', views_ia.ia_ordenar_modelos, name='ia_ordenar_modelos'),
     path('ia/modelos/<int:modelo_id>/editar/', views_ia.ia_editar_modelo, name='ia_editar_modelo'),
     path('ia/cupos/', views_ia.ia_guardar_cupos, name='ia_guardar_cupos'),
-]
+]
