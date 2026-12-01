@@ -15,6 +15,28 @@ from django.utils import timezone
 from .models import AhorroMeta, AporteAhorro
 
 
+class AporteError(Exception):
+    """Un aporte no se puede registrar; el mensaje es apto para el usuario."""
+
+
+class MetaError(Exception):
+    """Los datos de una meta no son validos; el mensaje es apto para el usuario.
+
+    errores: dict campo -> lista de mensajes (los de form.errors).
+    form: el formulario ya validado, para volver a mostrarlo con sus errores.
+    """
+
+    def __init__(self, mensaje, errores=None, form=None):
+        super().__init__(mensaje)
+        self.errores = errores or {}
+        self.form = form
+
+
+def formatear_pesos(valor):
+    """Formatea un monto en pesos sin decimales y con punto de miles: $1.250.000."""
+    return f"${valor:,.0f}".replace(',', '.')
+
+
 # ── Calculo de periodos y fechas ────────────────────────────────────────────
 
 # Limites de una meta: cada cuota es una fila en BD, asi que sin tope un solo
@@ -320,18 +342,27 @@ def fecha_habilitacion(cuota, frecuencia):
     return cuota.fecha_limite - delta_de(frecuencia)
 
 
-def find_cuota_disponible(meta_id, usuario):
+def proxima_cuota_habilitada(meta, hoy=None):
     """
-    Encuentra la primera cuota PENDIENTE dentro de la ventana de pago
-    para una meta dada.
+    Primera cuota PENDIENTE regular de la meta si esta dentro de la ventana
+    de pago; None si no hay ninguna habilitada. La ventana se evalua con la
+    fecha local de hoy (el parametro hoy se conserva por compatibilidad).
     """
-    meta = get_object_or_404(AhorroMeta, id=meta_id, usuario=usuario)
     primera = AporteAhorro.objects.filter(
         ahorro=meta, estado_ap=AporteAhorro.EstadoAp.PENDIENTE.value, es_extraordinario=False,
     ).order_by('fecha_limite').first()
     if primera and cuota_disponible_pago(primera, meta.frecuencia, primera_pendiente=primera):
         return primera
     return None
+
+
+def find_cuota_disponible(meta_id, usuario):
+    """
+    Encuentra la primera cuota PENDIENTE dentro de la ventana de pago
+    para una meta dada.
+    """
+    meta = get_object_or_404(AhorroMeta, id=meta_id, usuario=usuario)
+    return proxima_cuota_habilitada(meta)
 
 
 def obtener_aportes_por_meta(meta_id, usuario):
@@ -423,3 +454,158 @@ def resumen_meta(meta, cuotas=None, hoy=None):
         'proyeccion': proyeccion,
         'proyeccion_tarde': proyeccion_tarde,
     }
+
+
+# ── Aportes y creacion de metas ─────────────────────────────────────────────
+
+def _validar_aporte(meta, monto, extraordinario, aporte_id, hoy, bloquear):
+    """Reglas de un aporte; con bloquear=True la cuota se lee con select_for_update."""
+    if monto is None or not monto.is_finite() or monto <= Decimal('0.00'):
+        raise AporteError("El monto del aporte debe ser mayor que cero.")
+
+    if meta.estado == AhorroMeta.Estado.COMPLETADO.value:
+        raise AporteError("Esta meta de ahorro ya está completada.")
+    if meta.categoria and not meta.categoria.activo:
+        raise AporteError("La categoría de esta meta está inactiva y no permite aportes.")
+
+    monto_meta = meta.monto_meta or Decimal('0.00')
+    restante_meta = monto_meta - (meta.total_acumulado or Decimal('0.00'))
+    if monto_meta > Decimal('0.00') and monto > restante_meta:
+        raise AporteError(
+            f"El aporte supera lo que falta para la meta. Solo necesitas {formatear_pesos(restante_meta)}."
+        )
+
+    from dashboard.services import obtener_disponible
+    disponible = obtener_disponible(meta.usuario, hoy.month, hoy.year)
+    if disponible < monto:
+        raise AporteError(
+            f"No tienes saldo suficiente para este aporte. Disponible: {formatear_pesos(disponible)}."
+        )
+
+    if extraordinario:
+        return None
+
+    cuotas = AporteAhorro.objects.select_for_update() if bloquear else AporteAhorro.objects
+    if aporte_id:
+        cuota = cuotas.filter(id=aporte_id, ahorro=meta).first()
+        if cuota is None:
+            raise AporteError("No encontramos esa cuota.")
+    else:
+        candidata = proxima_cuota_habilitada(meta, hoy)
+        if not candidata:
+            raise AporteError("No hay una cuota disponible para aportar hoy.")
+        cuota = cuotas.get(id=candidata.id)
+
+    if cuota.estado_ap == AporteAhorro.EstadoAp.PERDIDO.value:
+        raise AporteError(
+            f"Esta cuota venció el {cuota.fecha_limite:%d/%m/%Y} y ya no se puede pagar. "
+            "Puedes ponerte al día con un aporte extraordinario."
+        )
+    if cuota.estado_ap != AporteAhorro.EstadoAp.PENDIENTE.value or cuota.aporte is not None:
+        raise AporteError("Esta cuota ya tiene un aporte registrado.")
+    if not cuota_disponible_pago(cuota, meta.frecuencia):
+        raise AporteError("Esta cuota todavía no está habilitada para pago.")
+    return cuota
+
+
+def validar_aporte(meta, monto, extraordinario, aporte_id=None, hoy=None):
+    """Aplica, sin escribir, las reglas de un aporte.
+
+    Devuelve la cuota objetivo, o None si el aporte es extraordinario.
+    Lanza AporteError con un mensaje apto para el usuario.
+    """
+    return _validar_aporte(meta, monto, extraordinario, aporte_id, hoy or hoy_local(), bloquear=False)
+
+
+def registrar_aporte(meta, monto, extraordinario, aporte_id=None, hoy=None):
+    """Registra un aporte en una cuota (o uno extraordinario) y actualiza la meta.
+
+    Debe llamarse dentro de una transaccion. Devuelve (cuota, completada).
+    Lanza AporteError si alguna regla no se cumple.
+    """
+    hoy = hoy or hoy_local()
+
+    if meta.estado != AhorroMeta.Estado.COMPLETADO.value:
+        if pasar_cuotas_a_perdidas(meta):
+            abandono_ahorro(meta)
+
+    cuota = _validar_aporte(meta, monto, extraordinario, aporte_id, hoy, bloquear=True)
+
+    monto_meta = meta.monto_meta or Decimal('0.00')
+    acumulado_actual = meta.total_acumulado or Decimal('0.00')
+
+    if extraordinario:
+        cuota = AporteAhorro(
+            ahorro=meta,
+            estado_ap=AporteAhorro.EstadoAp.PENDIENTE.value,
+            fecha_limite=hoy,
+            aporte_asignado=monto,
+            es_extraordinario=True,
+        )
+
+    cuota.aporte = monto
+    cuota.estado_ap = AporteAhorro.EstadoAp.APORTADO.value
+    cuota.fecha_aporte = hoy
+    cuota._es_extraordinario = extraordinario
+    cuota.save()
+    # La senal post_save de AporteAhorro actualiza el ResumenMensual del mes del aporte.
+
+    total_acumulado = acumulado_actual + monto
+    if monto_meta > Decimal('0.00'):
+        total_acumulado = min(total_acumulado, monto_meta)
+    meta.total_acumulado = total_acumulado
+
+    if meta.estado in (AhorroMeta.Estado.SIN_INICIAR.value, AhorroMeta.Estado.ABANDONADO.value):
+        meta.estado = AhorroMeta.Estado.ACTIVO.value
+
+    completada = monto_meta > Decimal('0.00') and total_acumulado >= monto_meta
+    if completada:
+        meta.estado = AhorroMeta.Estado.COMPLETADO.value
+        pendientes = AporteAhorro.objects.filter(
+            ahorro=meta, estado_ap=AporteAhorro.EstadoAp.PENDIENTE.value, es_extraordinario=False,
+        )
+        cuotas_eliminadas = pendientes.count()
+        if cuotas_eliminadas > 0:
+            pendientes.delete()
+            meta.cantidad_cuotas -= cuotas_eliminadas
+
+    meta.save(update_fields=['total_acumulado', 'estado', 'cantidad_cuotas'])
+
+    if not completada and (extraordinario or monto != (cuota.aporte_asignado or 0)):
+        recalcular_aportes_restantes(meta)
+
+    return cuota, completada
+
+
+def crear_meta(usuario, datos):
+    """Crea una meta de ahorro con sus cuotas a partir de los datos del formulario.
+
+    Lanza MetaError (con errores por campo) si los datos no son validos.
+    """
+    from .forms import AhorroMetaForm
+
+    form = AhorroMetaForm(datos)
+    if not form.is_valid():
+        errores = {campo: list(errs) for campo, errs in form.errors.items()}
+        primero = next((m for msgs in errores.values() for m in msgs), "Los datos de la meta no son válidos.")
+        raise MetaError(primero, errores=errores, form=form)
+
+    ahorro = form.save(commit=False)
+    ahorro.usuario = usuario
+
+    fecha_meta, cuotas = calcular_campo_faltante(
+        ahorro.fecha_meta,
+        ahorro.cantidad_cuotas,
+        ahorro.frecuencia,
+        fecha_base=hoy_local(),
+    )
+    ahorro.fecha_meta = fecha_meta
+    ahorro.cantidad_cuotas = cuotas
+    ahorro.total_acumulado = Decimal('0.00')
+
+    if not ahorro.estado:
+        ahorro.estado = AhorroMeta.Estado.SIN_INICIAR.value
+
+    ahorro.save()
+    generar_cuotas(ahorro)
+    return ahorro
