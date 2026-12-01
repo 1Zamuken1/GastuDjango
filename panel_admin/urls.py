@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import views, views_ia
 
 app_name = 'panel_admin'
 
@@ -32,4 +32,13 @@ urlpatterns = [
 
     # Categorías — Importacion masiva CSV
     path('categorias/importar/', views.importar_categorias_csv, name='importar_categorias_csv'),
-]
+
+    # IA - proveedores, modelos, uso y cupos
+    path('ia/', views_ia.ia_panel, name='ia'),
+    path('ia/proveedores/<int:proveedor_id>/toggle/', views_ia.ia_toggle_proveedor, name='ia_toggle_proveedor'),
+    path('ia/proveedores/<int:proveedor_id>/probar/', views_ia.ia_probar_proveedor, name='ia_probar_proveedor'),
+    path('ia/modelos/crear/', views_ia.ia_crear_modelo, name='ia_crear_modelo'),
+    path('ia/modelos/orden/', views_ia.ia_ordenar_modelos, name='ia_ordenar_modelos'),
+    path('ia/modelos/<int:modelo_id>/editar/', views_ia.ia_editar_modelo, name='ia_editar_modelo'),
+    path('ia/cupos/', views_ia.ia_guardar_cupos, name='ia_guardar_cupos'),
+]

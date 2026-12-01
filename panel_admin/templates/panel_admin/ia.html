@@ -1,0 +1,328 @@
+{% extends 'panel_admin/base_admin.html' %}
+{% load static %}
+{% block title %}IA — Admin GastuApp{% endblock %}
+{% block page_title %}Inteligencia artificial{% endblock %}
+{% block page_breadcrumb %}Admin / IA{% endblock %}
+{% block nav_ia %}active{% endblock %}
+
+{% block content %}
+<div id="ia-root"
+     data-url-orden="{% url 'panel_admin:ia_ordenar_modelos' %}"
+     data-url-crear-modelo="{% url 'panel_admin:ia_crear_modelo' %}"
+     data-url-cupos="{% url 'panel_admin:ia_guardar_cupos' %}">
+
+<!-- Proveedores -->
+<h2 class="font-display font-700 text-sm text-slate-700 mb-3">Proveedores</h2>
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-8">
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm admin-table" id="tabla-proveedores">
+      <thead>
+        <tr class="bg-slate-50 border-b border-slate-200">
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400">Proveedor</th>
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400 hidden md:table-cell">URL</th>
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400 hidden lg:table-cell">Variable de key</th>
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400">Estado</th>
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400">Activo</th>
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400">Prueba</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% for p in proveedores %}
+        <tr class="hover:bg-slate-50/60 transition-colors">
+          <td class="px-4 py-3 font-600 text-slate-700">{{ p.obj.nombre }}</td>
+          <td class="px-4 py-3 text-slate-500 text-xs hidden md:table-cell cell-truncate">{{ p.obj.url_base }}</td>
+          <td class="px-4 py-3 text-slate-500 text-xs hidden lg:table-cell">{{ p.obj.variable_api_key }}</td>
+          <td class="px-4 py-3">
+            {% if p.estado == 'activo' %}<span class="badge badge--green">{{ p.estado_etiqueta }}</span>
+            {% elif p.estado == 'enfriado' %}<span class="badge badge--amber">{{ p.estado_etiqueta }}</span>
+            {% elif p.estado == 'sin_key' %}<span class="badge badge--red">{{ p.estado_etiqueta }}</span>
+            {% else %}<span class="badge badge--slate">{{ p.estado_etiqueta }}</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            <label class="toggle">
+              <input type="checkbox" class="js-toggle-proveedor" data-id="{{ p.obj.id }}" data-nombre="{{ p.obj.nombre }}"
+                {% if p.obj.activo %}checked{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </td>
+          <td class="px-4 py-3">
+            <button type="button" class="action-btn action-btn--success js-probar-proveedor"
+              data-id="{{ p.obj.id }}" data-nombre="{{ p.obj.nombre }}" title="Probar">
+              <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modelos -->
+<div class="flex items-center justify-between mb-3 gap-4 flex-wrap">
+  <h2 class="font-display font-700 text-sm text-slate-700">Modelos</h2>
+  <button type="button" id="btn-nuevo-modelo"
+    class="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-600 rounded-xl transition-all shadow-sm shadow-indigo-600/20">
+    <i data-lucide="plus" class="w-4 h-4"></i>
+    Nuevo modelo
+  </button>
+</div>
+{% for g in grupos %}
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-4">
+  <p class="px-4 py-3 text-xs font-700 uppercase tracking-wider text-slate-500 bg-slate-50 border-b border-slate-200">
+    {{ g.etiqueta }} (en orden de uso)
+  </p>
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm admin-table js-tabla-modelos" data-modo="{{ g.modo }}">
+      <tbody class="divide-y divide-slate-100">
+        {% for m in g.modelos %}
+        <tr class="hover:bg-slate-50/60 transition-colors" data-id="{{ m.id }}">
+          <td class="px-4 py-3 w-20">
+            <button type="button" class="action-btn js-subir" title="Subir"><i data-lucide="arrow-up" class="w-3.5 h-3.5"></i></button>
+            <button type="button" class="action-btn js-bajar" title="Bajar"><i data-lucide="arrow-down" class="w-3.5 h-3.5"></i></button>
+          </td>
+          <td class="px-4 py-3">
+            <p class="font-600 text-slate-700">{{ m.nombre_visible }}</p>
+            <p class="text-xs text-slate-400">{{ m.proveedor.nombre }} / {{ m.identificador }}</p>
+          </td>
+          <td class="px-4 py-3 text-xs text-slate-500 hidden md:table-cell">{{ m.palabra_clave }}</td>
+          <td class="px-4 py-3 text-xs text-slate-500 hidden lg:table-cell">{{ m.max_tokens_salida }} tokens</td>
+          <td class="px-4 py-3">
+            {% if m.retirado_en %}<span class="badge badge--red">retirado {{ m.retirado_en|date:"d/m/Y" }}</span>{% endif %}
+            {% if m.enfriado %}<span class="badge badge--amber">enfriado</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            <label class="toggle">
+              <input type="checkbox" class="js-toggle-modelo" data-id="{{ m.id }}"
+                data-nombre="{{ m.nombre_visible }}" data-clave="{{ m.palabra_clave }}"
+                data-max="{{ m.max_tokens_salida }}" data-opciones="{{ m.opciones_json }}"
+                {% if m.activo %}checked{% endif %} />
+              <span class="toggle-slider"></span>
+            </label>
+          </td>
+          <td class="px-4 py-3">
+            <button type="button" class="action-btn action-btn--edit js-editar-modelo"
+              data-id="{{ m.id }}" data-nombre="{{ m.nombre_visible }}" data-clave="{{ m.palabra_clave }}"
+              data-max="{{ m.max_tokens_salida }}" data-opciones="{{ m.opciones_json }}"
+              data-activo="{% if m.activo %}1{% endif %}" title="Editar">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            </button>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td class="px-4 py-6 text-center text-slate-400 text-sm">Sin modelos en este modo.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+
+<!-- Uso -->
+<h2 class="font-display font-700 text-sm text-slate-700 mt-8 mb-3">Uso</h2>
+<p class="text-sm text-slate-500 mb-3">
+  Fallos y respaldos sin IA en 7 días:
+  <span class="font-600 text-slate-700" id="ia-pct-fallos">{{ pct_fallos }}%</span>
+  de {{ total_semana }} llamada{{ total_semana|pluralize }}.
+</p>
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-4">
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm admin-table" id="tabla-uso">
+      <thead>
+        <tr class="bg-slate-50 border-b border-slate-200">
+          <th class="px-4 py-3 text-left text-xs font-700 uppercase tracking-wider text-slate-400" rowspan="2">Modelo</th>
+          <th class="px-4 py-2 text-center text-xs font-700 uppercase tracking-wider text-slate-400" colspan="{{ resultados|length }}">Hoy</th>
+          <th class="px-4 py-2 text-center text-xs font-700 uppercase tracking-wider text-slate-400" colspan="{{ resultados|length }}">7 días</th>
+        </tr>
+        <tr class="bg-slate-50 border-b border-slate-200">
+          {% for r in resultados %}<th class="px-2 py-2 text-xs text-slate-400">{{ r }}</th>{% endfor %}
+          {% for r in resultados %}<th class="px-2 py-2 text-xs text-slate-400">{{ r }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% for f in filas_uso %}
+        <tr>
+          <td class="px-4 py-3 text-slate-700 text-xs">{{ f.nombre }}</td>
+          {% for n in f.hoy %}<td class="px-2 py-3 text-center text-xs">{{ n }}</td>{% endfor %}
+          {% for n in f.semana %}<td class="px-2 py-3 text-center text-xs">{{ n }}</td>{% endfor %}
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="px-4 py-6 text-center text-slate-400 text-sm">Sin llamadas registradas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<h3 class="font-display font-700 text-xs text-slate-500 uppercase tracking-wider mb-2">Top 5 usuarios de hoy</h3>
+<div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-8">
+  <table class="w-full text-sm admin-table" id="tabla-top-usuarios">
+    <tbody class="divide-y divide-slate-100">
+      {% for u in top_usuarios %}
+      <tr>
+        <td class="px-4 py-3 text-slate-700">{{ u.nombre }}</td>
+        <td class="px-4 py-3 text-slate-500 text-xs text-right">{{ u.llamadas }} llamada{{ u.llamadas|pluralize }}</td>
+      </tr>
+      {% empty %}
+      <tr><td class="px-4 py-6 text-center text-slate-400 text-sm">Sin uso hoy.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Cupos -->
+<h2 class="font-display font-700 text-sm text-slate-700 mb-3">Cupos diarios por usuario</h2>
+<form id="form-cupos" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mb-8 space-y-4">
+  {% csrf_token %}
+  <p class="text-xs text-slate-500">Deja un campo vacío para usar el valor por defecto del servidor. El staff no tiene cupo.</p>
+  <div class="grid gap-4 sm:grid-cols-2">
+    <div>
+      <label class="block text-xs font-600 text-slate-600 mb-1">Mensajes de chat</label>
+      <input type="number" min="0" name="cupo_chat" value="{{ config.cupo_chat|default_if_none:'' }}"
+        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition" />
+      <p class="text-xs text-slate-400 mt-1">Vigente: {{ limites.chat }}</p>
+    </div>
+    <div>
+      <label class="block text-xs font-600 text-slate-600 mb-1">Mensajes en modo razonamiento</label>
+      <input type="number" min="0" name="cupo_razonamiento" value="{{ config.cupo_razonamiento|default_if_none:'' }}"
+        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition" />
+      <p class="text-xs text-slate-400 mt-1">Vigente: {{ limites.razonamiento }}</p>
+    </div>
+    <div>
+      <label class="block text-xs font-600 text-slate-600 mb-1">Informes</label>
+      <input type="number" min="0" name="cupo_informes" value="{{ config.cupo_informes|default_if_none:'' }}"
+        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition" />
+      <p class="text-xs text-slate-400 mt-1">Vigente: {{ limites.informes }}</p>
+    </div>
+    <div>
+      <label class="block text-xs font-600 text-slate-600 mb-1">Reserva para acciones</label>
+      <input type="number" min="0" name="reserva_acciones" value="{{ config.reserva_acciones|default_if_none:'' }}"
+        class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition" />
+      <p class="text-xs text-slate-400 mt-1">Vigente: {{ limites.reserva }}</p>
+    </div>
+  </div>
+  <p id="msg-cupos" class="text-xs min-h-[16px]"></p>
+  <div class="flex justify-end">
+    <button type="submit"
+      class="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-600 rounded-xl transition">
+      <i data-lucide="save" class="w-3.5 h-3.5"></i> Guardar cupos
+    </button>
+  </div>
+</form>
+
+<!-- Modal editar modelo -->
+<div class="modal-overlay" id="modal-editar-modelo">
+  <div class="modal-box">
+    <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+      <p class="font-display font-700 text-slate-800 text-sm">Editar modelo</p>
+      <button type="button" class="w-7 h-7 rounded-lg text-slate-400 hover:bg-slate-100 transition flex items-center justify-center js-close-modal" data-modal="modal-editar-modelo">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-6 pb-6 pt-4">
+      <p id="msg-editar-modelo" class="text-xs min-h-[16px] mb-3"></p>
+      <form id="form-editar-modelo" class="space-y-4">
+        {% csrf_token %}
+        <input type="hidden" id="editar-modelo-id" />
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Nombre visible</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/30 transition"
+            type="text" name="nombre_visible" id="editar-modelo-nombre" maxlength="80" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Palabra clave</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/30 transition"
+            type="text" name="palabra_clave" id="editar-modelo-clave" maxlength="40" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Máximo de tokens de salida</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/30 transition"
+            type="number" name="max_tokens_salida" id="editar-modelo-max" min="1" max="32000" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Opciones extra (objeto JSON)</label>
+          <textarea class="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/30 transition"
+            name="opciones_extra" id="editar-modelo-opciones" rows="3"></textarea>
+        </div>
+        <label class="flex items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" name="activo" id="editar-modelo-activo" /> Activo
+        </label>
+        <p class="text-xs text-slate-400">Activar un modelo retirado lo vuelve a poner en uso.</p>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" class="px-4 py-2 text-sm border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition js-close-modal" data-modal="modal-editar-modelo">Cancelar</button>
+          <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-600 rounded-xl transition">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i> Guardar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Modal crear modelo -->
+<div class="modal-overlay" id="modal-crear-modelo">
+  <div class="modal-box">
+    <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+      <p class="font-display font-700 text-slate-800 text-sm">Nuevo modelo</p>
+      <button type="button" class="w-7 h-7 rounded-lg text-slate-400 hover:bg-slate-100 transition flex items-center justify-center js-close-modal" data-modal="modal-crear-modelo">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+    <div class="px-6 pb-6 pt-4">
+      <p id="msg-crear-modelo" class="text-xs min-h-[16px] mb-3"></p>
+      <form id="form-crear-modelo" class="space-y-4">
+        {% csrf_token %}
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Proveedor</label>
+          <select name="proveedor" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none transition" required>
+            {% for p in proveedores_select %}<option value="{{ p.id }}">{{ p.nombre }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Modo</label>
+          <select name="modo" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white outline-none transition" required>
+            {% for valor, etiqueta in modos %}<option value="{{ valor }}">{{ etiqueta }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Identificador del modelo</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none transition"
+            type="text" name="identificador" maxlength="120" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Nombre visible</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none transition"
+            type="text" name="nombre_visible" maxlength="80" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Palabra clave</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none transition"
+            type="text" name="palabra_clave" maxlength="40" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Máximo de tokens de salida</label>
+          <input class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl outline-none transition"
+            type="number" name="max_tokens_salida" value="4000" min="1" max="32000" required />
+        </div>
+        <div>
+          <label class="block text-xs font-600 text-slate-600 mb-1">Opciones extra (objeto JSON)</label>
+          <textarea class="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-xl outline-none transition"
+            name="opciones_extra" rows="2">{}</textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" class="px-4 py-2 text-sm border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition js-close-modal" data-modal="modal-crear-modelo">Cancelar</button>
+          <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-600 rounded-xl transition">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Crear
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'panel_admin/js/ia.js' %}"></script>
+{% endblock %}

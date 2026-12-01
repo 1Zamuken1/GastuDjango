@@ -46,6 +46,26 @@ def _esta_enfriado(clave) -> bool:
         return False
 
 
+def modelo_enfriado(modelo_id) -> bool:
+    """True si el modelo esta en enfriamiento temporal."""
+    return _esta_enfriado(_clave_modelo(modelo_id))
+
+
+def proveedor_enfriado(proveedor_id) -> bool:
+    """True si el proveedor esta en enfriamiento temporal (la cache no guarda el motivo)."""
+    return _esta_enfriado(_clave_proveedor(proveedor_id))
+
+
+def modelo_enfriado(modelo_id) -> bool:
+    """True si el modelo esta en enfriamiento temporal."""
+    return _esta_enfriado(_clave_modelo(modelo_id))
+
+
+def proveedor_enfriado(proveedor_id) -> bool:
+    """True si el proveedor esta en enfriamiento temporal (la cache no guarda el motivo)."""
+    return _esta_enfriado(_clave_proveedor(proveedor_id))
+
+
 def _enfriar(clave, segundos) -> None:
     try:
         cache.set(clave, True, segundos)
