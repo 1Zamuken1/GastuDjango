@@ -1,5 +1,5 @@
 """
-Lectura de alertas bancarias con IA (Groq), para bancos sin parser propio o
+Lectura de alertas bancarias con IA (gateway de IA), para bancos sin parser propio o
 formatos que el parser de reglas no reconoce.
 
 La IA solo extrae datos; nunca decide sola. Su resultado pasa por las mismas
@@ -13,14 +13,15 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
-import requests
 from django.conf import settings
+
+from ia_gateway.enrutador import hay_candidatos
+from ia_gateway.servicios import completar
 
 from .base import DatosMovimiento
 
 logger = logging.getLogger(__name__)
 
-GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
 MAX_CARACTERES = 2500
 OPERACIONES_VALIDAS = {'compra', 'transferencia', 'retiro', 'pago', 'abono'}
 
@@ -42,44 +43,26 @@ INSTRUCCIONES = (
 
 
 # Quien procesa el correo puede fijar aqui una funcion que autoriza (y descuenta)
-# cada llamada a la IA. Se consulta solo cuando de verdad se va a llamar a Groq,
+# cada llamada a la IA. Se consulta solo cuando de verdad se va a llamar a la IA,
 # para no gastar cupo en correos que el parser de reglas ya entiende.
 autorizador_ia: ContextVar = ContextVar('autorizador_ia', default=None)
 
 
 def ia_disponible() -> bool:
-    """True si hay clave de Groq y la lectura con IA esta habilitada."""
-    return bool(getattr(settings, 'GROQ_API_KEY', None)) and getattr(settings, 'CAPTURA_USAR_IA', True)
+    """True si la lectura con IA esta habilitada y el gateway tiene algun modelo disponible."""
+    return bool(getattr(settings, 'CAPTURA_USAR_IA', True)) and hay_candidatos('RAPIDO', requiere_json=True)
 
 
-def _llamar_groq(asunto: str, texto: str) -> dict:
-    """Pide a Groq la extraccion en JSON. Lanza excepcion si falla la llamada."""
-    modelo = (
-        getattr(settings, 'GROQ_MODEL_CAPTURA', None)
-        or getattr(settings, 'GROQ_MODEL', None)
-        or 'openai/gpt-oss-120b'
+def _llamar_ia(asunto: str, texto: str) -> dict:
+    """Pide al gateway la extraccion en JSON. Lanza excepcion si falla la llamada."""
+    resultado = completar(
+        tarea='captura',
+        mensajes=[
+            {'role': 'system', 'content': INSTRUCCIONES},
+            {'role': 'user', 'content': f'Asunto: {asunto}\n\n{texto[:MAX_CARACTERES]}'},
+        ],
     )
-    # gpt-oss razona antes de responder; con esfuerzo bajo no se come el max_tokens.
-    extra = {'reasoning_effort': 'low'} if modelo.startswith('openai/gpt-oss') else {}
-    respuesta = requests.post(
-        GROQ_API_URL,
-        headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}', 'Content-Type': 'application/json'},
-        json={
-            'model': modelo,
-            'temperature': 0,
-            'max_tokens': 800,
-            'response_format': {'type': 'json_object'},
-            **extra,
-            'messages': [
-                {'role': 'system', 'content': INSTRUCCIONES},
-                {'role': 'user', 'content': f'Asunto: {asunto}\n\n{texto[:MAX_CARACTERES]}'},
-            ],
-        },
-        timeout=20,
-    )
-    respuesta.raise_for_status()
-    contenido = respuesta.json()['choices'][0]['message']['content']
-    return json.loads(contenido)
+    return json.loads(resultado.texto)
 
 
 def _digitos(texto: str) -> str:
@@ -139,7 +122,7 @@ def parsear_con_ia(banco: str, asunto: str, texto: str) -> Optional[DatosMovimie
         logger.info('Lectura con IA omitida para %s: cupo agotado', banco)
         return None
     try:
-        datos = _llamar_groq(asunto, texto)
+        datos = _llamar_ia(asunto, texto)
     except Exception as exc:
         logger.warning('Lectura con IA fallo para %s: %s', banco, exc)
         return None

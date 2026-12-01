@@ -1,7 +1,7 @@
 """
 Definiciones de las herramientas (tools) que el modelo puede invocar.
 
-Es la fuente unica de verdad: groq_client las envia al modelo y herramientas.py
+Es la fuente unica de verdad: el gateway de IA las envia al modelo y herramientas.py
 valida cada llamada contra estos mismos esquemas antes de ejecutarla.
 
 Reglas de diseno:

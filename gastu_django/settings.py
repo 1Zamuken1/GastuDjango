@@ -16,18 +16,6 @@ if not SECRET_KEY:
         from django.core.exceptions import ImproperlyConfigured
         raise ImproperlyConfigured("SECRET_KEY no configurada en las variables de entorno.")
 
-GROQ_API_KEY = os.getenv('GROQ_API_KEY')
-# llama-3.3-70b-versatile fue retirado de Groq (responde 404). gpt-oss-120b es el
-# mejor de la cuenta con tools; qwen3.8 queda de respaldo si el principal falla.
-GROQ_MODEL = os.getenv('GROQ_MODEL', 'openai/gpt-oss-120b')
-# Respaldos en orden (cada modelo tiene su propia cuota por minuto en Groq).
-GROQ_MODEL_RESPALDO = os.getenv('GROQ_MODEL_RESPALDO', 'openai/gpt-oss-20b,qwen/qwen3.8-27b')
-GROQ_REASONING_EFFORT = os.getenv('GROQ_REASONING_EFFORT', 'low')
-# Modelo de la lectura de alertas bancarias (captura); por defecto el mismo.
-GROQ_MODEL_CAPTURA = os.getenv('GROQ_MODEL_CAPTURA', GROQ_MODEL)
-# Mensajes al agente por usuario y por dia (protege la cuota de Groq).
-AGENTE_MAX_MENSAJES_DIA = int(os.getenv('AGENTE_MAX_MENSAJES_DIA', '100'))
-
 # ── Hosts y Seguridad ─────────────────────────────────────────
 _allowed_hosts_env = os.getenv('ALLOWED_HOSTS')
 if _allowed_hosts_env:
@@ -79,6 +67,7 @@ INSTALLED_APPS = [
     'categorias',
     'historial',
     'captura_bancaria',
+    'ia_gateway',
     'channels',
 ]
 
@@ -141,6 +130,26 @@ else:
             "BACKEND": "channels.layers.InMemoryChannelLayer"
         }
     }
+
+if os.getenv('REDIS_URL'):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": os.getenv('REDIS_URL'),
+        },
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        },
+    }
+
+# Gateway de IA: cupos diarios por usuario (editables desde ConfiguracionIA).
+IA_CUPO_DIARIO_CHAT = int(os.getenv('IA_CUPO_DIARIO_CHAT', '100'))
+IA_CUPO_DIARIO_RAZONAMIENTO = int(os.getenv('IA_CUPO_DIARIO_RAZONAMIENTO', '30'))
+IA_CUPO_DIARIO_INFORMES = int(os.getenv('IA_CUPO_DIARIO_INFORMES', '10'))
+IA_RESERVA_ACCIONES = int(os.getenv('IA_RESERVA_ACCIONES', '20'))
 
 # ──────────────────────────────────────────────────────────────
 # BASE DE DATOS

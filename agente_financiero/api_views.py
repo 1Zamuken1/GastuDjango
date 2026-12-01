@@ -4,18 +4,30 @@ import json
 import logging
 import re
 
-from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views import View
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 from django_ratelimit.decorators import ratelimit
 
 from . import acciones
-from .groq_client import GroqError, preguntar_a_groq
+from ia_gateway.cupos import cobrar_informe, cobrar_mensaje, restante
+from ia_gateway.enrutador import cadena
+from ia_gateway.models import ModeloIA
+from ia_gateway.servicios import SinRespuestaIA, conversar_con_tools
+from usuarios.models import Preferencias
+
+from .chat_ia import (
+    MSG_INFORME_SIN_CUPO,
+    MSG_SIN_CUPO,
+    MSG_SISTEMA_RESERVA,
+    TOOLS_DE_INFORME,
+    detectar_tarea,
+    etiqueta_modelo,
+    tools_para,
+)
 from .herramientas import EjecutorHerramientas
 from .models import AccionPendiente, MensajeChat
 from .prompt_builder import construir_prompt
@@ -27,7 +39,11 @@ logger = logging.getLogger(__name__)
 MAX_HISTORIAL_CONTEXTO = 4
 MAX_HISTORIAL_RESPUESTA = 50
 MAX_LARGO_MENSAJE = 1000
-MSG_CUPO_DIARIO = "Llegaste al límite de consultas de hoy. Vuelve mañana para seguir conversando con Gastu."
+MODOS_VALIDOS = (ModeloIA.Modo.RAPIDO, ModeloIA.Modo.RAZONAMIENTO)
+MSG_SIN_ASISTENTE = (
+    "No pude conectar con el asistente en este momento. Puedes intentarlo de nuevo en unos minutos "
+    "o registrar movimientos desde Ingresos y Egresos."
+)
 
 
 RE_ECO_INTERNO = re.compile(r"^\s*\[?\s*acciones de esta (respuesta|conversaci[oó]n)\b.*$", re.IGNORECASE | re.MULTILINE)
@@ -38,28 +54,18 @@ def limpiar_eco_interno(texto: str) -> str:
     return RE_ECO_INTERNO.sub("", texto or "").strip()
 
 
-def _clave_cupo(usuario_id) -> str:
-    return f"agente_mensajes:{usuario_id}:{timezone.localdate().isoformat()}"
-
-
-def consumir_cupo_diario(usuario) -> bool:
-    """Descuenta un mensaje del cupo diario del usuario. False si ya no le quedan."""
-    clave = _clave_cupo(usuario.pk)
-    cache.add(clave, 0, timeout=60 * 60 * 26)
-    try:
-        usados = cache.incr(clave)
-    except ValueError:
-        cache.set(clave, 1, timeout=60 * 60 * 26)
-        usados = 1
-    return usados <= getattr(settings, "AGENTE_MAX_MENSAJES_DIA", 100)
-
-
 def _con_tarjetas(bloques, respuesta, tarjetas):
     """Agrega las tarjetas (confirmaciones, descargas) que prepararon las herramientas."""
     if not tarjetas:
         return bloques
     base = list(bloques) if bloques else [{"tipo": "texto", "texto": respuesta}]
     return base + tarjetas
+
+
+def _con_nota_informe(bloques, respuesta):
+    """Agrega la nota de que el informe completo se renueva mañana."""
+    base = list(bloques) if bloques else [{"tipo": "texto", "texto": respuesta}]
+    return base + [{"tipo": "texto", "texto": MSG_INFORME_SIN_CUPO}]
 
 
 def _estado_tarjetas(usuario, mensajes):
@@ -91,7 +97,7 @@ class ChatView(View):
         mensajes = list(
             MensajeChat.objects.filter(usuario=request.user)
             .order_by("-creado_en")
-            .values("rol", "contenido", "bloques", "animo", "procedencia", "creado_en")[:MAX_HISTORIAL_RESPUESTA]
+            .values("rol", "contenido", "bloques", "animo", "procedencia", "modelo_respuesta", "creado_en")[:MAX_HISTORIAL_RESPUESTA]
         )
         mensajes.reverse()
         _estado_tarjetas(request.user, mensajes)
@@ -104,6 +110,7 @@ class ChatView(View):
                     "bloques": m["bloques"],
                     "animo": m["animo"],
                     "procedencia": m["procedencia"],
+                    "modelo_respuesta": m["modelo_respuesta"],
                     "hora": timezone.localtime(m["creado_en"]).strftime("%H:%M"),
                 }
                 for m in mensajes
@@ -130,8 +137,28 @@ class ChatView(View):
         if len(pregunta) > MAX_LARGO_MENSAJE:
             return JsonResponse({"ok": False, "error": "Mensaje demasiado largo (máximo 1000 caracteres)."}, status=400)
 
-        if not consumir_cupo_diario(request.user):
-            return JsonResponse({"ok": False, "error": MSG_CUPO_DIARIO}, status=429)
+        preferencias, _ = Preferencias.objects.get_or_create(usuario=request.user)
+        modo_body = body.get("modo")
+        if modo_body in MODOS_VALIDOS and modo_body != preferencias.modo_ia:
+            preferencias.modo_ia = modo_body
+            preferencias.save(update_fields=["modo_ia"])
+        modo = preferencias.modo_ia
+
+        decision = cobrar_mensaje(request.user, modo)
+        if not decision.permitido:
+            return self._responder_sin_cupo(request.user, pregunta)
+
+        tarea = "accion" if decision.solo_acciones else detectar_tarea(pregunta)
+        informe_sin_cupo = []
+        if tarea == "informe" and not cobrar_informe(request.user):
+            tarea = "chat"
+            informe_sin_cupo.append(True)
+
+        def pasar_a_informe():
+            permitido = cobrar_informe(request.user)
+            if not permitido:
+                informe_sin_cupo.append(True)
+            return permitido
 
         try:
             datos = RecolectorDatos(request.user).recolectar_todo()
@@ -141,6 +168,8 @@ class ChatView(View):
             )
             historial_previo.reverse()
             mensajes = construir_prompt(datos, pregunta, historial_previo)
+            if decision.solo_acciones:
+                mensajes.append({"role": "system", "content": MSG_SISTEMA_RESERVA})
         except Exception:
             logger.exception("[GASTU] Error preparando la consulta usuario %s", request.user.pk)
             return JsonResponse({"ok": False, "error": "Error al obtener tus datos financieros."}, status=500)
@@ -149,33 +178,50 @@ class ChatView(View):
         ejecutor = EjecutorHerramientas(request.user)
 
         try:
-            respuesta = limpiar_eco_interno(preguntar_a_groq(mensajes, ejecutor.ejecutar))
+            resultado = conversar_con_tools(
+                tarea=tarea,
+                mensajes=mensajes,
+                tools=tools_para(decision.solo_acciones),
+                ejecutar_herramienta_fn=ejecutor.ejecutar,
+                usuario=request.user,
+                modo=decision.modo_efectivo,
+                al_iniciar_intento=ejecutor.reiniciar_tarjetas,
+                tools_de_informe=TOOLS_DE_INFORME,
+                # Si la tarea ya es informe, el cupo se cobro arriba: no se cobra de nuevo al llamar la tool.
+                al_pasar_a_informe=pasar_a_informe if tarea != "informe" else None,
+            )
+            respuesta = limpiar_eco_interno(resultado.texto)
             if not respuesta and ejecutor.tarjetas:
                 respuesta = "Te dejé lista la acción. Revísala y confirma si está bien."
             bloques, animo, procedencia = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=respuesta)
             bloques = _con_tarjetas(bloques, respuesta, ejecutor.tarjetas)
+            if informe_sin_cupo:
+                bloques = _con_nota_informe(bloques, respuesta)
+            modelo = etiqueta_modelo(resultado, decision)
             MensajeChat.objects.create(
                 usuario=request.user, rol="bot", contenido=respuesta or "",
                 bloques=bloques or None, animo=animo, procedencia=procedencia,
+                modelo_respuesta=modelo,
             )
-            datos_respuesta = {"ok": True, "respuesta": respuesta}
+            datos_respuesta = {"ok": True, "respuesta": respuesta, "modelo": modelo}
             if bloques:
                 datos_respuesta.update({"bloques": bloques, "animo": animo, "procedencia": procedencia})
             return JsonResponse(datos_respuesta)
 
         except Exception as exc:
-            es_groq = isinstance(exc, GroqError)
-            if es_groq:
-                logger.warning("[GASTU] GroqError usuario %s: %s", request.user.pk, exc)
+            sin_respuesta = isinstance(exc, SinRespuestaIA)
+            if sin_respuesta:
+                logger.warning("[GASTU] Sin respuesta de IA usuario %s: %s", request.user.pk, exc)
             else:
                 logger.exception("[GASTU] Error inesperado en el chat usuario %s", request.user.pk)
 
             # Si una herramienta ya preparo tarjetas (acciones o descargas) antes de que
             # fallara una vuelta posterior, se entregan igual: perderlas obligaba al usuario
             # a repetir la peticion y dejaba acciones huerfanas.
-            if ejecutor.tarjetas:
+            tarjetas_listas = ejecutor.tarjetas or ejecutor.tarjetas_preparadas()
+            if tarjetas_listas:
                 txt_resp = "Te dejé esto listo, aunque no alcancé a redactar el resto de la respuesta. Revisa la tarjeta:"
-                bloques_tj = _con_tarjetas(None, txt_resp, ejecutor.tarjetas)
+                bloques_tj = _con_tarjetas(None, txt_resp, tarjetas_listas)
                 MensajeChat.objects.create(
                     usuario=request.user, rol="bot", contenido=txt_resp, bloques=bloques_tj, animo="normal",
                 )
@@ -183,6 +229,18 @@ class ChatView(View):
 
             # Respaldo determinista si la consulta es sobre presupuestos o movimientos.
             bloques_fb, animo_fb, proc_fb = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=None)
+            if sin_respuesta:
+                # Nunca se muestra solo "no disponible": el texto fijo va junto al respaldo, si lo hay.
+                bloques = [{"tipo": "texto", "texto": MSG_SIN_ASISTENTE}] + list(bloques_fb or [])
+                animo = animo_fb or "normal"
+                MensajeChat.objects.create(
+                    usuario=request.user, rol="bot", contenido=MSG_SIN_ASISTENTE,
+                    bloques=bloques, animo=animo, procedencia=proc_fb,
+                )
+                return JsonResponse({
+                    "ok": True, "respuesta": MSG_SIN_ASISTENTE,
+                    "bloques": bloques, "animo": animo, "procedencia": proc_fb,
+                })
             if bloques_fb:
                 txt_resp = bloques_fb[0]["texto"]
                 MensajeChat.objects.create(
@@ -195,9 +253,22 @@ class ChatView(View):
                 })
 
             msg_usuario.delete()
-            # str(GroqError) ya es un mensaje para el usuario; el detalle del proveedor va solo al log.
-            mensaje = str(exc) if es_groq else "Error al conectar con el asistente."
-            return JsonResponse({"ok": False, "error": mensaje}, status=503 if es_groq else 500)
+            return JsonResponse({"ok": False, "error": "Error al conectar con el asistente."}, status=500)
+
+    def _responder_sin_cupo(self, usuario, pregunta):
+        """Sin cupo: se guarda la conversacion y se responde con el respaldo sin IA."""
+        MensajeChat.objects.create(usuario=usuario, rol="user", contenido=pregunta)
+        bloques_fb, animo_fb, proc_fb = detectar_y_ensamblar_bloques(usuario, pregunta, respuesta_llm=None)
+        bloques = [{"tipo": "texto", "texto": MSG_SIN_CUPO}] + list(bloques_fb or [])
+        animo = animo_fb or "normal"
+        MensajeChat.objects.create(
+            usuario=usuario, rol="bot", contenido=MSG_SIN_CUPO,
+            bloques=bloques, animo=animo, procedencia=proc_fb,
+        )
+        return JsonResponse({
+            "ok": True, "respuesta": MSG_SIN_CUPO,
+            "bloques": bloques, "animo": animo, "procedencia": proc_fb,
+        })
 
 
 @method_decorator(login_required, name="dispatch")
@@ -231,6 +302,26 @@ def resolver_accion_view(request, token, decision):
         logger.exception("[GASTU] Error resolviendo accion usuario %s", request.user.pk)
         return JsonResponse({"ok": False, "error": "No se pudo completar la acción."}, status=500)
     return JsonResponse({"ok": True, "estado": estado, "mensaje": mensaje})
+
+
+@login_required
+@require_GET
+def modos_view(request):
+    """Modos de IA disponibles, el modelo que respondera en cada uno y el cupo restante del dia."""
+    preferencias, _ = Preferencias.objects.get_or_create(usuario=request.user)
+    cupo = restante(request.user)
+    modos = []
+    for modo, etiqueta in (("RAPIDO", "Rápido"), ("RAZONAMIENTO", "Razonamiento")):
+        candidatos = cadena(modo, requiere_tools=True)
+        modelo = candidatos[0].modelo if candidatos else None
+        modos.append({
+            "id": modo,
+            "etiqueta": etiqueta,
+            "modelo": modelo.nombre_visible if modelo else None,
+            "palabra_clave": modelo.palabra_clave if modelo else None,
+            "agotado": modo == "RAZONAMIENTO" and cupo["razonamiento"] <= 0,
+        })
+    return JsonResponse({"ok": True, "modo_actual": preferencias.modo_ia, "modos": modos, "cupo": cupo})
 
 
 chat_view = ChatView.as_view()

@@ -21,6 +21,7 @@
   const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
   let esperandoRespuesta = false;
+  let modoActual = "RAPIDO";
 
   function getCsrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]')?.content;
@@ -514,6 +515,7 @@
     var animo = opciones.animo || "normal";
     var procedencia = opciones.procedencia || "";
     var pregunta = opciones.pregunta || "";
+    var modeloRespuesta = opciones.modelo || "";
 
     var h = hora || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -556,6 +558,12 @@
           </div>
         </div>
       `;
+      if (modeloRespuesta) {
+        var etiquetaModelo = document.createElement("div");
+        etiquetaModelo.className = "gastu-modelo-respuesta";
+        etiquetaModelo.textContent = "Respondió " + modeloRespuesta;
+        item.querySelector(".agente-tx").appendChild(etiquetaModelo);
+      }
     }
 
     chatContainer.appendChild(item);
@@ -585,6 +593,82 @@
     }
   }
 
+  // -- Selector de modo (Rápido / Razonamiento) ----------------------
+  const modoBtn    = document.getElementById("modoBtn");
+  const modoMenu   = document.getElementById("modoMenu");
+  const modoTexto  = document.getElementById("modoActual");
+  const modoOpciones = modoMenu ? Array.from(modoMenu.querySelectorAll(".agente-modo__op")) : [];
+  let modosInfo = {};
+
+  function pintarModos() {
+    modoOpciones.forEach(op => {
+      const info = modosInfo[op.dataset.modo] || {};
+      const activo = op.dataset.modo === modoActual;
+      op.setAttribute("aria-checked", activo ? "true" : "false");
+      const partes = [];
+      if (info.modelo) partes.push(info.modelo + (info.palabra_clave ? " · " + info.palabra_clave : ""));
+      if (info.agotado) partes.push("agotado hoy");
+      op.querySelector(".agente-modo__detalle").textContent = partes.join(" — ");
+      if (info.etiqueta) op.querySelector(".agente-modo__etiqueta").textContent = info.etiqueta;
+      if (activo && modoTexto) modoTexto.textContent = op.querySelector(".agente-modo__etiqueta").textContent;
+    });
+  }
+
+  function abrirMenuModo(abrir) {
+    if (!modoMenu || !modoBtn) return;
+    modoMenu.hidden = !abrir;
+    modoBtn.setAttribute("aria-expanded", abrir ? "true" : "false");
+    if (abrir) {
+      const marcada = modoOpciones.find(op => op.getAttribute("aria-checked") === "true") || modoOpciones[0];
+      if (marcada) marcada.focus();
+    }
+  }
+
+  async function cargarModos() {
+    if (!modoBtn) return;
+    try {
+      const res = await fetch("/api/agente/modos/", { method: "GET" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.ok) return;
+      modosInfo = {};
+      (data.modos || []).forEach(m => { modosInfo[m.id] = m; });
+      if (modosInfo[data.modo_actual]) modoActual = data.modo_actual;
+      pintarModos();
+    } catch (e) {
+      console.warn("[GASTU] Modos no disponibles:", e);
+    }
+  }
+
+  if (modoBtn && modoMenu) {
+    modoBtn.addEventListener("click", () => abrirMenuModo(modoMenu.hidden));
+    modoOpciones.forEach(op => {
+      op.addEventListener("click", () => {
+        modoActual = op.dataset.modo;
+        pintarModos();
+        abrirMenuModo(false);
+        modoBtn.focus();
+      });
+    });
+    modoMenu.addEventListener("keydown", e => {
+      const i = modoOpciones.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const paso = e.key === "ArrowDown" ? 1 : -1;
+        modoOpciones[(i + paso + modoOpciones.length) % modoOpciones.length].focus();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        abrirMenuModo(false);
+        modoBtn.focus();
+      } else if (e.key === "Tab") {
+        abrirMenuModo(false);
+      }
+    });
+    document.addEventListener("click", e => {
+      if (!modoMenu.hidden && !e.target.closest("#selector-modo-ia")) abrirMenuModo(false);
+    });
+  }
+
   // ── Cargar Historial ──────────────────────────────────────────────
   async function cargarHistorial() {
     try {
@@ -610,7 +694,7 @@
           m.rol === "user" ? "user" : "bot",
           contenidoHtml,
           m.hora,
-          { animo: m.animo, procedencia: m.procedencia, pregunta: m.rol === "user" ? "" : ultimaPregunta }
+          { animo: m.animo, procedencia: m.procedencia, modelo: m.modelo_respuesta, pregunta: m.rol === "user" ? "" : ultimaPregunta }
         );
       });
     } catch (e) {
@@ -637,7 +721,7 @@
       const res = await fetch("/api/agente/chat/", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
-        body: JSON.stringify({ mensaje: texto }),
+        body: JSON.stringify({ mensaje: texto, modo: modoActual }),
       });
       if (!res.ok) {
         let msg = "Error al procesar tu consulta. Intenta de nuevo.";
@@ -657,7 +741,7 @@
         respuestaHtml = formatearBot(data.respuesta || "Sin respuesta del agente.");
       }
 
-      agregarMensaje("bot", respuestaHtml, null, { animo: data.animo, procedencia: data.procedencia, pregunta: texto });
+      agregarMensaje("bot", respuestaHtml, null, { animo: data.animo, procedencia: data.procedencia, modelo: data.modelo, pregunta: texto });
 
     } catch (err) {
       setTyping(false);
@@ -829,6 +913,7 @@
   // ── Init ──────────────────────────────────────────────────────────
   actualizarSaludoHero();
   setTyping(false);
+  cargarModos();
   cargarHistorial();
 
 })();
