@@ -47,10 +47,14 @@ pip install -r requirements.txt
 
 ### 4. Configurar variables de entorno
 
-Crear un archivo `.env` en la raíz del proyecto con el siguiente contenido:
+Crear un archivo `.env` en la raíz del proyecto con el siguiente contenido. Para generar una `SECRET_KEY` propia:
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
 
 ```env
-SECRET_KEY=django-insecure-sr^8%d0t&zht-2qbvnql&_p0a0(qd6b2v*@9u#z^6-u(zbrjul
+SECRET_KEY=cambia-esto-por-una-clave-segura
 DEBUG=True
 
 # Cambiar a False para usar Supabase
