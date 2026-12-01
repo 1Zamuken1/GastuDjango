@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     'categorias',
     'historial',
     'captura_bancaria',
+    'ia_gateway',
     'channels',
 ]
 
@@ -141,6 +142,26 @@ else:
             "BACKEND": "channels.layers.InMemoryChannelLayer"
         }
     }
+
+if os.getenv('REDIS_URL'):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": os.getenv('REDIS_URL'),
+        },
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        },
+    }
+
+# Gateway de IA: cupos diarios por usuario (editables desde ConfiguracionIA).
+IA_CUPO_DIARIO_CHAT = 100
+IA_CUPO_DIARIO_RAZONAMIENTO = 30
+IA_CUPO_DIARIO_INFORMES = 10
+IA_RESERVA_ACCIONES = 20
 
 # ──────────────────────────────────────────────────────────────
 # BASE DE DATOS
