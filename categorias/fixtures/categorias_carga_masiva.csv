@@ -1,45 +1,79 @@
 nombre,tipo,descripcion,activo
+Mesada,INGRESO,Dinero periódico de padres o acudientes,true
+Becas,INGRESO,Becas y apoyos económicos por estudio,true
+Subsidios Educativos,INGRESO,Programas del gobierno como Jóvenes en Acción,true
+Crédito Educativo,INGRESO,Desembolsos de sostenimiento de ICETEX u otras entidades,true
+Apoyo de Sostenimiento,INGRESO,Apoyo económico SENA o contrato de aprendizaje,true
+Prácticas Profesionales,INGRESO,Pago o auxilio por prácticas y pasantías,true
+Monitorías,INGRESO,Pago por monitorías o auxiliaturas académicas,true
+Clases Particulares,INGRESO,Tutorías y refuerzos dictados a otros estudiantes,true
+Venta de Artículos Usados,INGRESO,Venta de libros ropa u objetos personales,true
+Préstamos Recibidos,INGRESO,Dinero recibido en préstamo,true
+Cobro de Deudas,INGRESO,Dinero que otras personas te devuelven,true
 Horas Extra,INGRESO,Pago por horas laboradas fuera de la jornada,true
 Prima de Servicios,INGRESO,Prima semestral de ley,true
 Cesantías,INGRESO,Retiro o pago de cesantías,true
 Auxilio de Transporte,INGRESO,Auxilio legal de transporte,true
 Propinas,INGRESO,Propinas recibidas,true
-Negocio Propio,INGRESO,Ganancias de un emprendimiento o negocio,true
-Venta de Artículos Usados,INGRESO,Venta de objetos personales,true
 Pensión,INGRESO,Mesada pensional,true
-Subsidios,INGRESO,Subsidios y ayudas del gobierno,true
-Becas,INGRESO,Becas y apoyos educativos,true
-Apoyo Familiar,INGRESO,Dinero recibido de familiares,true
 Devolución de Impuestos,INGRESO,Saldo a favor en declaración de renta,true
-Préstamos Recibidos,INGRESO,Dinero recibido en préstamo,true
-Cobro de Deudas,INGRESO,Dinero que otras personas te devuelven,true
+Prestación de Servicios,INGRESO,Cobro por servicios prestados por el negocio,true
+Anticipos de Clientes,INGRESO,Abonos recibidos antes de entregar el producto o servicio,true
+Aportes de Capital,INGRESO,Dinero aportado por el dueño o socios al negocio,true
+Matrícula,EGRESO,Pago de matrícula o semestre,true
+Pensión Escolar,EGRESO,Mensualidad del colegio,true
+Útiles y Papelería,EGRESO,Cuadernos lapiceros y materiales,true
+Fotocopias e Impresiones,EGRESO,Copias impresiones y anillados,true
+Libros y Material de Estudio,EGRESO,Libros guías y material académico,true
+Uniformes,EGRESO,Uniformes del colegio o institución,true
+Cursos y Certificaciones,EGRESO,Cursos cortos y certificaciones,true
+Idiomas,EGRESO,Cursos de inglés u otros idiomas,true
+Preicfes y Preuniversitario,EGRESO,Preparación para pruebas de Estado y admisiones,true
+Inscripciones y Exámenes,EGRESO,Inscripción a universidades y pruebas,true
+Derechos de Grado,EGRESO,Pagos y ceremonia de grado,true
+Salidas Pedagógicas,EGRESO,Excursiones y salidas académicas,true
+Transporte Escolar,EGRESO,Ruta escolar o transporte a la institución,true
+Cafetería y Refrigerios,EGRESO,Almuerzos onces y snacks en la institución,true
 Domicilios,EGRESO,Pedidos de comida a domicilio,true
-Cafetería y Snacks,EGRESO,Café onces y antojos,true
+Residencia Estudiantil,EGRESO,Arriendo de habitación o residencia por estudios,true
+Pago de Crédito Educativo,EGRESO,Cuotas de ICETEX u otros créditos de estudio,true
+Telefonía Móvil,EGRESO,Plan de celular datos y recargas,true
+Internet,EGRESO,Plan de internet del hogar,true
+Servicios Públicos,EGRESO,Agua energía y gas,true
+Administración,EGRESO,Cuota de administración del conjunto,true
+Aseo y Limpieza,EGRESO,Productos de aseo del hogar,true
+Hogar y Decoración,EGRESO,Muebles y artículos para el hogar,true
+Medicamentos,EGRESO,Compras en droguería,true
+Odontología,EGRESO,Consultas y tratamientos dentales,true
+Gimnasio y Deporte,EGRESO,Gimnasio implementos e inscripciones deportivas,true
+Mascotas,EGRESO,Comida veterinario y accesorios,true
+Cuidado de Hijos,EGRESO,Guardería niñera y gastos de los hijos,true
 Combustible,EGRESO,Gasolina o ACPM,true
 Parqueaderos y Peajes,EGRESO,Parqueo y peajes en carretera,true
 Mantenimiento de Vehículo,EGRESO,Revisiones repuestos y lavado,true
-Servicios Públicos,EGRESO,Agua energía y gas,true
-Internet,EGRESO,Plan de internet del hogar,true
-Telefonía Móvil,EGRESO,Plan de celular y recargas,true
-Administración,EGRESO,Cuota de administración del conjunto,true
-Hogar y Decoración,EGRESO,Muebles y artículos para el hogar,true
-Aseo y Limpieza,EGRESO,Productos de aseo del hogar,true
-Medicamentos,EGRESO,Compras en droguería,true
-Odontología,EGRESO,Consultas y tratamientos dentales,true
-Mascotas,EGRESO,Comida y accesorios para mascotas,true
-Cuidado de Hijos,EGRESO,Guardería niñera y gastos de los hijos,true
-Útiles Escolares,EGRESO,Útiles uniformes y material de estudio,true
-Libros,EGRESO,Libros físicos y digitales,true
 Viajes y Vacaciones,EGRESO,Tiquetes paseos y vacaciones,true
 Comisiones Bancarias,EGRESO,Cuotas de manejo y comisiones,true
 Multas y Sanciones,EGRESO,Comparendos multas e intereses de mora,true
 Gastos Imprevistos,EGRESO,Gastos no planeados,true
-Emprendimiento,AHORRO,Capital para iniciar un negocio,true
+Seguridad Social,EGRESO,Aportes a salud y pensión como independiente,true
+Inventario y Mercancía,EGRESO,Compra de productos para revender,true
+Insumos y Materia Prima,EGRESO,Materiales para producir,true
+Nómina y Honorarios,EGRESO,Pagos a empleados y colaboradores,true
+Arriendo de Local,EGRESO,Arriendo del local u oficina del negocio,true
+Publicidad y Marketing,EGRESO,Pauta en redes volantes y promoción,true
+Envíos y Logística,EGRESO,Envíos de pedidos y mensajería,true
+Herramientas y Equipos,EGRESO,Herramientas y equipos de trabajo,true
+Trámites y Permisos,EGRESO,Cámara de Comercio registros y licencias,true
+Contabilidad y Asesorías,EGRESO,Contador y asesorías profesionales,true
+Matrícula Próximo Semestre,AHORRO,Reservar el pago del siguiente periodo académico,true
+Computador o Equipo,AHORRO,Computador tableta o celular para estudiar,true
+Intercambio o Estudios en el Exterior,AHORRO,Semestre de intercambio o estudios fuera del país,true
+Fiesta de Grado,AHORRO,Prom ceremonia y celebración de grado,true
+Licencia de Conducción,AHORRO,Curso y trámite de la licencia,true
+Compra de Vehículo,AHORRO,Carro moto o bicicleta,true
 Compra de Vivienda,AHORRO,Cuota inicial de casa o apartamento,true
-Compra de Vehículo,AHORRO,Carro o moto,true
-Tecnología y Equipos,AHORRO,Computador celular u otros equipos,true
-Remodelación del Hogar,AHORRO,Arreglos y mejoras de la vivienda,true
-Matrimonio,AHORRO,Gastos de boda,true
+Emprendimiento,AHORRO,Capital para iniciar un negocio,true
+Capital de Trabajo,AHORRO,Reserva para operar y crecer el negocio,true
 Pago de Deudas,AHORRO,Ahorro para saldar deudas,true
 Temporada Navideña,AHORRO,Gastos de diciembre y fin de año,true
-Mascotas,AHORRO,Gastos futuros o imprevistos de mascotas,true
+Remodelación del Hogar,AHORRO,Arreglos y mejoras de la vivienda,true
