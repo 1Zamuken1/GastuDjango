@@ -1,0 +1,45 @@
+nombre,tipo,descripcion,activo
+Horas Extra,INGRESO,Pago por horas laboradas fuera de la jornada,true
+Prima de Servicios,INGRESO,Prima semestral de ley,true
+Cesantías,INGRESO,Retiro o pago de cesantías,true
+Auxilio de Transporte,INGRESO,Auxilio legal de transporte,true
+Propinas,INGRESO,Propinas recibidas,true
+Negocio Propio,INGRESO,Ganancias de un emprendimiento o negocio,true
+Venta de Artículos Usados,INGRESO,Venta de objetos personales,true
+Pensión,INGRESO,Mesada pensional,true
+Subsidios,INGRESO,Subsidios y ayudas del gobierno,true
+Becas,INGRESO,Becas y apoyos educativos,true
+Apoyo Familiar,INGRESO,Dinero recibido de familiares,true
+Devolución de Impuestos,INGRESO,Saldo a favor en declaración de renta,true
+Préstamos Recibidos,INGRESO,Dinero recibido en préstamo,true
+Cobro de Deudas,INGRESO,Dinero que otras personas te devuelven,true
+Domicilios,EGRESO,Pedidos de comida a domicilio,true
+Cafetería y Snacks,EGRESO,Café onces y antojos,true
+Combustible,EGRESO,Gasolina o ACPM,true
+Parqueaderos y Peajes,EGRESO,Parqueo y peajes en carretera,true
+Mantenimiento de Vehículo,EGRESO,Revisiones repuestos y lavado,true
+Servicios Públicos,EGRESO,Agua energía y gas,true
+Internet,EGRESO,Plan de internet del hogar,true
+Telefonía Móvil,EGRESO,Plan de celular y recargas,true
+Administración,EGRESO,Cuota de administración del conjunto,true
+Hogar y Decoración,EGRESO,Muebles y artículos para el hogar,true
+Aseo y Limpieza,EGRESO,Productos de aseo del hogar,true
+Medicamentos,EGRESO,Compras en droguería,true
+Odontología,EGRESO,Consultas y tratamientos dentales,true
+Mascotas,EGRESO,Comida y accesorios para mascotas,true
+Cuidado de Hijos,EGRESO,Guardería niñera y gastos de los hijos,true
+Útiles Escolares,EGRESO,Útiles uniformes y material de estudio,true
+Libros,EGRESO,Libros físicos y digitales,true
+Viajes y Vacaciones,EGRESO,Tiquetes paseos y vacaciones,true
+Comisiones Bancarias,EGRESO,Cuotas de manejo y comisiones,true
+Multas y Sanciones,EGRESO,Comparendos multas e intereses de mora,true
+Gastos Imprevistos,EGRESO,Gastos no planeados,true
+Emprendimiento,AHORRO,Capital para iniciar un negocio,true
+Compra de Vivienda,AHORRO,Cuota inicial de casa o apartamento,true
+Compra de Vehículo,AHORRO,Carro o moto,true
+Tecnología y Equipos,AHORRO,Computador celular u otros equipos,true
+Remodelación del Hogar,AHORRO,Arreglos y mejoras de la vivienda,true
+Matrimonio,AHORRO,Gastos de boda,true
+Pago de Deudas,AHORRO,Ahorro para saldar deudas,true
+Temporada Navideña,AHORRO,Gastos de diciembre y fin de año,true
+Mascotas,AHORRO,Gastos futuros o imprevistos de mascotas,true
