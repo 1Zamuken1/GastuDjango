@@ -74,7 +74,7 @@ class AdaptadorOpenAICompatible:
         if status == 429:
             match = re.search(r"try again in ([\d\.]+)s", detalle)
             espera = float(match.group(1)) if match else ESPERA_POR_DEFECTO_S
-            raise LimiteTemporal(texto, espera_s=espera)
+            raise LimiteTemporal(espera_s=espera, detalle=texto)
         if status in (401, 403):
             raise CredencialInvalida(texto)
         if status in (404, 410):

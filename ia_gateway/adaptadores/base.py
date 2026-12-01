@@ -22,7 +22,7 @@ class ErrorProveedor(Exception):
 class LimiteTemporal(ErrorProveedor):
     """Limite de consultas alcanzado; espera_s es el tiempo sugerido de espera."""
 
-    def __init__(self, detalle="", espera_s=30.0):
+    def __init__(self, espera_s: float = 30.0, detalle: str = ""):
         super().__init__(detalle)
         self.espera_s = espera_s
 
