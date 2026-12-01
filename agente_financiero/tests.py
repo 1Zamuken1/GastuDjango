@@ -17,6 +17,9 @@ from agente_financiero.models import MensajeChat, AlertaDiaria, AccionPendiente
 from agente_financiero.recolector import RecolectorDatos
 from agente_financiero.prompt_builder import construir_prompt
 from agente_financiero.herramientas import EjecutorHerramientas
+from agente_financiero.chat_ia import detectar_tarea
+from ia_gateway.models import ModeloIA, Proveedor
+from ia_gateway.servicios import ResultadoIA, SinRespuestaIA
 from agente_financiero.alertas_service import (
     _detectar_situaciones,
     _alertas_fallback,
@@ -49,6 +52,19 @@ def client_auto(usuario):
     c = Client()
     c.force_login(usuario)
     return c
+
+
+def hacer_resultado(texto="ok", visible="gpt-oss 20B", clave="ágil"):
+    """ResultadoIA de prueba con un ModeloIA real."""
+    prov, _ = Proveedor.objects.get_or_create(
+        slug="prueba-chat", defaults={"nombre": "Prueba chat", "url_base": "https://x.test/v1",
+                                      "variable_api_key": "KEY_X"},
+    )
+    modelo, _ = ModeloIA.objects.get_or_create(
+        proveedor=prov, identificador=f"{visible}-{clave}",
+        defaults={"nombre_visible": visible, "palabra_clave": clave, "modo": ModeloIA.Modo.RAPIDO},
+    )
+    return ResultadoIA(texto=texto, modelo=modelo, continuaciones=0, uso=None)
 
 
 # ── Models ────────────────────────────────────────────────────────────────────
@@ -438,10 +454,10 @@ class TestChatAPI:
         r = client_auto.post("/api/agente/chat/", {"mensaje": ""}, content_type="application/json")
         assert r.status_code == 400
 
-    @patch("agente_financiero.api_views.preguntar_a_groq")
+    @patch("agente_financiero.api_views.conversar_con_tools")
     @pytest.mark.django_db
     def test_post_mensaje_valido(self, mock_groq, client_auto):
-        mock_groq.return_value = "Respuesta de prueba"
+        mock_groq.return_value = hacer_resultado("Respuesta de prueba")
         r = client_auto.post("/api/agente/chat/", {"mensaje": "Hola"},
                              content_type="application/json")
         assert r.status_code == 200, r.json()
@@ -685,7 +701,6 @@ class TestHardeningRedTeamingIA:
         from unittest.mock import patch
         from presupuesto.models import Presupuesto
         from agente_financiero.api_views import ChatView
-        from agente_financiero.groq_client import GroqError
         from datetime import date
         from decimal import Decimal
 
@@ -708,7 +723,7 @@ class TestHardeningRedTeamingIA:
 
         view = ChatView()
         # Simular fallo de Groq (ej: 429 rate limit o servicio caído)
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=GroqError("Rate limit reached")):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=SinRespuestaIA("Rate limit reached")):
             resp = view.post(req)
 
         assert resp.status_code == 200
@@ -836,21 +851,21 @@ class TestHardeningRedTeamingIA:
     def test_historial_no_duplica_la_pregunta(self, client_auto, usuario):
         capturado = {}
 
-        def falso(mensajes, ejecutar):
-            capturado["mensajes"] = mensajes
-            return "respuesta"
+        def falso(**kw):
+            capturado["mensajes"] = kw["mensajes"]
+            return hacer_resultado("respuesta")
 
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=falso):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=falso):
             client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "pregunta unica"}), content_type="application/json")
         textos = [m["content"] for m in capturado["mensajes"] if m["role"] == "user"]
         assert textos.count("pregunta unica") == 1
 
     def test_respuesta_incluye_tarjeta_de_confirmacion(self, client_auto, usuario, cat_egreso):
-        def falso(mensajes, ejecutar):
-            ejecutar("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 5000})
-            return "Te dejé lista la acción."
+        def falso(**kw):
+            kw["ejecutar_herramienta_fn"]("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 5000})
+            return hacer_resultado("Te dejé lista la acción.")
 
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=falso):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=falso):
             data = client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "anota 5 mil en comida"}),
                                     content_type="application/json").json()
         tarjetas = [b for b in data["bloques"] if b["tipo"] == "confirmacion"]
@@ -858,19 +873,6 @@ class TestHardeningRedTeamingIA:
         historial = client_auto.get("/api/agente/chat/").json()["mensajes"]
         bloque = [b for b in historial[-1]["bloques"] if b["tipo"] == "confirmacion"][0]
         assert bloque["estado"] == "PENDIENTE"
-
-    def test_cupo_diario_de_mensajes(self, client_auto, settings):
-        from django.core.cache import cache
-        cache.clear()
-        settings.AGENTE_MAX_MENSAJES_DIA = 2
-        with patch("agente_financiero.api_views.preguntar_a_groq", return_value="ok"):
-            codigos = [
-                client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": f"hola {i}"}),
-                                 content_type="application/json").status_code
-                for i in range(3)
-            ]
-        assert codigos == [200, 200, 429]
-        cache.clear()
 
     def test_error_del_proveedor_no_se_muestra_al_usuario(self, client_auto, settings):
         from agente_financiero import groq_client
@@ -1026,13 +1028,11 @@ class TestHardeningRedTeamingIA:
     # ── Pruebas reales: "cambia ese gasto" y limite de tokens por minuto ──────
 
     def test_tarjeta_preparada_no_se_pierde_si_falla_la_vuelta_siguiente(self, client_auto, usuario, cat_egreso):
-        from agente_financiero.groq_client import GroqError
+        def falla_tras_preparar(**kw):
+            kw["ejecutar_herramienta_fn"]("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 15000})
+            raise SinRespuestaIA("Límite de consultas alcanzado temporalmente.")
 
-        def falla_tras_preparar(mensajes, ejecutar):
-            ejecutar("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 15000})
-            raise GroqError("Límite de consultas alcanzado temporalmente.")
-
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=falla_tras_preparar):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=falla_tras_preparar):
             resp = client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "anota 15 mil en comida"}),
                                     content_type="application/json")
         data = resp.json()
@@ -1041,20 +1041,20 @@ class TestHardeningRedTeamingIA:
         assert MensajeChat.objects.filter(usuario=usuario, rol="user").count() == 1
 
     def test_historial_le_dice_al_modelo_que_accion_se_preparo(self, client_auto, usuario, cat_egreso):
-        def preparar(mensajes, ejecutar):
-            ejecutar("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 15000})
-            return "Lista para confirmar."
+        def preparar(**kw):
+            kw["ejecutar_herramienta_fn"]("crear_movimiento", {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 15000})
+            return hacer_resultado("Lista para confirmar.")
 
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=preparar):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=preparar):
             client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "anota 15 mil en comida"}),
                              content_type="application/json")
         capturado = {}
 
-        def mirar(mensajes, ejecutar):
-            capturado["mensajes"] = mensajes
-            return "ok"
+        def mirar(**kw):
+            capturado["mensajes"] = kw["mensajes"]
+            return hacer_resultado("ok")
 
-        with patch("agente_financiero.api_views.preguntar_a_groq", side_effect=mirar):
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=mirar):
             client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "cambia ese gasto a 20 mil"}),
                              content_type="application/json")
         sistema = capturado["mensajes"][0]["content"]
@@ -1157,3 +1157,93 @@ def test_reiniciar_tarjetas_conserva_memo(usuario, cat_egreso):
     e.ejecutar("crear_movimiento", args)
     assert [t["token"] for t in e.tarjetas] == [token]
     assert AccionPendiente.objects.filter(usuario=usuario).count() == 1
+
+
+# ── Gateway de IA en el chat ──────────────────────────────────────────────────
+
+def _post(client, mensaje, **extra):
+    return client.post("/api/agente/chat/", data=json.dumps({"mensaje": mensaje, **extra}),
+                       content_type="application/json")
+
+
+class TestChatGateway:
+    def test_chat_guarda_modelo_respuesta(self, client_auto, usuario):
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado("hola")):
+            data = _post(client_auto, "hola").json()
+        assert data["modelo"] == "gpt-oss 20B · ágil"
+        bot = MensajeChat.objects.get(usuario=usuario, rol="bot")
+        assert bot.modelo_respuesta == "gpt-oss 20B · ágil"
+        historial = client_auto.get("/api/agente/chat/").json()["mensajes"]
+        assert historial[-1]["modelo_respuesta"] == "gpt-oss 20B · ágil"
+
+    def test_chat_respeta_y_guarda_modo(self, client_auto, usuario):
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado()) as mock:
+            _post(client_auto, "hola", modo="RAZONAMIENTO")
+        assert mock.call_args.kwargs["modo"] == "RAZONAMIENTO"
+        usuario.preferencias.refresh_from_db()
+        assert usuario.preferencias.modo_ia == "RAZONAMIENTO"
+
+    def test_modo_invalido_usa_preferencia(self, client_auto, usuario):
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado()) as mock:
+            r = _post(client_auto, "hola", modo="INVENTADO")
+        assert r.status_code == 200
+        assert mock.call_args.kwargs["modo"] == "RAPIDO"
+
+    def test_chat_en_reserva_restringe_tools(self, client_auto, settings):
+        from agente_financiero.chat_ia import MSG_SISTEMA_RESERVA, TOOLS_RESERVA
+        settings.IA_CUPO_DIARIO_CHAT = 0
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado()) as mock:
+            r = _post(client_auto, "anota 5 mil en comida")
+        assert r.status_code == 200
+        kw = mock.call_args.kwargs
+        assert kw["tarea"] == "accion"
+        assert {t["function"]["name"] for t in kw["tools"]} == TOOLS_RESERVA
+        assert kw["mensajes"][-1] == {"role": "system", "content": MSG_SISTEMA_RESERVA}
+
+    def test_chat_sin_cupo_responde_sin_ia(self, client_auto, settings, usuario):
+        settings.IA_CUPO_DIARIO_CHAT = 0
+        settings.IA_RESERVA_ACCIONES = 0
+        with patch("agente_financiero.api_views.conversar_con_tools") as mock:
+            r = _post(client_auto, "hola")
+        assert r.status_code == 200 and r.json()["ok"] is True
+        assert "límite de consultas" in r.json()["respuesta"]
+        assert "modelo" not in r.json()
+        mock.assert_not_called()
+        assert MensajeChat.objects.filter(usuario=usuario, rol="bot").count() == 1
+
+    def test_chat_sin_proveedores_usa_respaldo(self, client_auto, usuario, cat_egreso):
+        hoy = date.today()
+        Presupuesto.objects.create(
+            usuario=usuario, categoria=cat_egreso, limite=Decimal("300000"),
+            fecha_inicio=date(hoy.year, hoy.month, 1), fecha_fin=date(hoy.year, hoy.month, 28), is_activo=True,
+        )
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=SinRespuestaIA("x")):
+            r = _post(client_auto, f"¿Cómo va mi presupuesto de {cat_egreso.nombre}?")
+        data = r.json()
+        assert r.status_code == 200 and data["ok"] is True and data["bloques"]
+        assert "modelo" not in data
+        assert MensajeChat.objects.get(usuario=usuario, rol="bot").modelo_respuesta == ""
+
+    def test_informe_detectado_cobra_informe(self, client_auto):
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado()) as mock:
+            _post(client_auto, "hazme un informe del mes")
+        assert mock.call_args.kwargs["tarea"] == "informe"
+
+    def test_informe_sin_cupo_pasa_a_chat(self, client_auto, settings):
+        settings.IA_CUPO_DIARIO_INFORMES = 0
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado()) as mock:
+            _post(client_auto, "hazme un informe del mes")
+        assert mock.call_args.kwargs["tarea"] == "chat"
+
+    def test_endpoint_modos_devuelve_cupo_y_modelos(self, client_auto):
+        data = client_auto.get("/api/agente/modos/").json()
+        assert data["ok"] is True and data["modo_actual"] == "RAPIDO"
+        assert [m["id"] for m in data["modos"]] == ["RAPIDO", "RAZONAMIENTO"]
+        assert {"etiqueta", "modelo", "palabra_clave", "agotado"} <= set(data["modos"][0])
+        assert set(data["cupo"]) == {"chat", "razonamiento", "informes", "reserva"}
+        assert client_auto.post("/api/agente/modos/").status_code == 405
+
+    def test_detectar_tarea_sin_tildes(self):
+        assert detectar_tarea("Hazme un ANÁLISIS") == "informe"
+        assert detectar_tarea("resumen del año") == "informe"
+        assert detectar_tarea("cuanto gaste hoy") == "chat"
