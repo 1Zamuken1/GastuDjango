@@ -402,6 +402,7 @@
     var html = '<div class="agente-confirmacion" data-token="' + escaparHTML(token) + '" role="group" aria-label="Acción por confirmar">';
     html += '  <div class="agente-confirmacion__cabecera"><i data-lucide="shield-check" aria-hidden="true"></i><span>Revisa antes de guardar</span></div>';
     html += '  <p class="agente-confirmacion__resumen">' + escaparHTML(b.resumen || "") + '</p>';
+    if (b.detalle && typeof b.detalle === "object") html += nodoDetalle(b.detalle).outerHTML;
     if (estado === "PENDIENTE" && token) {
       html += '  <div class="agente-confirmacion__acciones">';
       html += '    <button type="button" class="agente-confirmacion__btn agente-confirmacion__btn--ok" data-decision="confirmar">Confirmar</button>';
