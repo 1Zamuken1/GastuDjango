@@ -1,6 +1,7 @@
 """Prueba cada proveedor de IA activo y, opcionalmente, el contrato de tools de sus modelos."""
 
 import json
+import logging
 import sys
 
 from django.core.management.base import BaseCommand
@@ -8,6 +9,8 @@ from django.core.management.base import BaseCommand
 from ia_gateway import servicios
 from ia_gateway.adaptadores import obtener_adaptador
 from ia_gateway.models import ModeloIA, Proveedor
+
+logger = logging.getLogger(__name__)
 
 TOOL_SUMAR = {
     "type": "function",
@@ -23,8 +26,8 @@ TOOL_SUMAR = {
 }
 
 
-def _tools_ok(proveedor, modelo) -> bool:
-    """Pide usar la tool sumar y verifica que vuelva un tool_call estructurado valido."""
+def _tools_ok(proveedor, modelo) -> tuple[bool, str]:
+    """Pide usar la tool sumar; devuelve (ok, motivo) sin incluir nunca la key."""
     try:
         respuesta = obtener_adaptador(proveedor.tipo_adaptador).completar(
             url_base=proveedor.url_base,
@@ -43,10 +46,12 @@ def _tools_ok(proveedor, modelo) -> bool:
             if funcion.get("name") != "sumar":
                 continue
             if isinstance(json.loads(funcion.get("arguments") or ""), dict):
-                return True
-    except Exception:
-        return False
-    return False
+                return True, ""
+    except Exception as exc:
+        logger.warning("Prueba de tools %s fallo: %s", modelo.identificador, type(exc).__name__)
+        return False, type(exc).__name__
+    logger.warning("Prueba de tools %s fallo: sin tool_call", modelo.identificador)
+    return False, "sin tool_call"
 
 
 class Command(BaseCommand):
@@ -71,10 +76,11 @@ class Command(BaseCommand):
                 proveedor=proveedor, activo=True, retirado_en__isnull=True, soporta_tools=True,
             ).order_by("orden", "id")
             for modelo in modelos:
-                if _tools_ok(proveedor, modelo):
+                ok_tools, motivo = _tools_ok(proveedor, modelo)
+                if ok_tools:
                     self.stdout.write(f"{modelo.identificador}: tools OK")
                 else:
                     fallo = True
-                    self.stdout.write(f"{modelo.identificador}: tools FALLA")
+                    self.stdout.write(f"{modelo.identificador}: tools FALLA ({motivo})")
         if fallo:
             sys.exit(1)

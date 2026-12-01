@@ -59,9 +59,9 @@ def _llamada(nombre, argumentos):
 
 @pytest.mark.parametrize("respuesta,esperado,codigo", [
     (RespuestaLLM(texto="", tool_calls=[_llamada("sumar", '{"a": 2, "b": 3}')]), "r1: tools OK", None),
-    (RespuestaLLM(texto="5"), "r1: tools FALLA", 1),
-    (RespuestaLLM(texto="", tool_calls=[_llamada("sumar", "no json")]), "r1: tools FALLA", 1),
-    (RuntimeError("x"), "r1: tools FALLA", 1),
+    (RespuestaLLM(texto="5"), "r1: tools FALLA (sin tool_call)", 1),
+    (RespuestaLLM(texto="", tool_calls=[_llamada("sumar", "no json")]), "r1: tools FALLA (JSONDecodeError)", 1),
+    (RuntimeError("clave-a"), "r1: tools FALLA (RuntimeError)", 1),
 ])
 def test_probar_tools(proveedores_prueba, monkeypatch, respuesta, esperado, codigo):
     monkeypatch.setattr(servicios, "probar_proveedor", lambda p: (True, "ok"))
@@ -74,3 +74,4 @@ def test_probar_tools(proveedores_prueba, monkeypatch, respuesta, esperado, codi
     else:
         call_command("probar_proveedores_ia", "--tools", stdout=salida)
     assert esperado in salida.getvalue()
+    assert "clave-a" not in salida.getvalue()
