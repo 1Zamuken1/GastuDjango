@@ -31,7 +31,7 @@ from presupuesto.models import Presupuesto
 
 from . import acciones
 from .models import AccionPendiente
-from .tools_schema import ESQUEMAS, MAX_DESCRIPCION, MAX_TEXTO_CORTO
+from .tools_schema import ESQUEMAS, MAX_DESCRIPCION, MAX_TEXTO_CORTO, MAX_TEXTO_FILA
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,9 @@ AVISO_DATOS = (
 )
 
 RE_TEXTO_NO_PERMITIDO = re.compile(r'[<>{}`\x5c\x00-\x1f\x7f]')
+
+# Numero enviado como texto: solo digitos con hasta dos decimales (sin $, miles ni exponente).
+RE_NUMERO_TEXTO = re.compile(r"-?\d+(\.\d{1,2})?")
 
 
 def limpiar_texto(valor, maximo: int = 120) -> str:
@@ -75,6 +78,11 @@ def _validar_valor(nombre, valor, regla):
     elif tipo == "number":
         if isinstance(valor, bool):
             raise ArgumentoInvalido(f"'{nombre}' debe ser un número.")
+        if isinstance(valor, str) and not RE_NUMERO_TEXTO.fullmatch(valor.strip()):
+            # "$461.000" o "461.000": el punto de miles se leeria como decimal.
+            raise ArgumentoInvalido(
+                f"'{nombre}' debe ser un número sin símbolos ni puntos de miles, por ejemplo 461000."
+            )
         try:
             valor = Decimal(str(valor).strip())
         except (InvalidOperation, ValueError):
@@ -89,6 +97,18 @@ def _validar_valor(nombre, valor, regla):
             raise ArgumentoInvalido(f"'{nombre}' es demasiado largo.")
         if "pattern" in regla and not re.fullmatch(regla["pattern"], valor):
             raise ArgumentoInvalido(f"'{nombre}' no tiene el formato esperado.")
+    elif tipo == "array":
+        if not isinstance(valor, list):
+            raise ArgumentoInvalido(f"'{nombre}' debe ser una lista.")
+        if len(valor) < regla.get("minItems", 0):
+            raise ArgumentoInvalido(f"'{nombre}' debe tener al menos {regla['minItems']} elemento(s).")
+        if len(valor) > regla.get("maxItems", len(valor)):
+            raise ArgumentoInvalido(f"'{nombre}' admite como máximo {regla['maxItems']} elementos.")
+        return [_validar_valor(f"{nombre}[{i}]", v, regla["items"]) for i, v in enumerate(valor, start=1)]
+    elif tipo == "object":
+        if not isinstance(valor, dict):
+            raise ArgumentoInvalido(f"'{nombre}' debe ser un objeto.")
+        return _validar_objeto(valor, regla, prefijo=f"{nombre}.")
 
     if "enum" in regla:
         valor = valor.upper() if isinstance(valor, str) else valor
@@ -103,20 +123,24 @@ def _validar_valor(nombre, valor, regla):
     return valor
 
 
-def validar_argumentos(nombre_tool: str, argumentos) -> dict:
-    """Valida y normaliza los argumentos de una tool. Lanza ArgumentoInvalido."""
-    esquema = ESQUEMAS[nombre_tool]
-    if not isinstance(argumentos, dict):
-        raise ArgumentoInvalido("Los argumentos deben ser un objeto JSON.")
+def _validar_objeto(argumentos: dict, esquema: dict, prefijo: str = "") -> dict:
+    """Valida un objeto contra su esquema: sin claves extra, con las requeridas y cada valor valido."""
     argumentos = {k: v for k, v in argumentos.items() if v is not None and v != ""}
     propiedades = esquema["properties"]
     desconocidos = set(argumentos) - set(propiedades)
     if desconocidos:
-        raise ArgumentoInvalido(f"Argumentos no permitidos: {', '.join(sorted(desconocidos))}.")
-    faltantes = [r for r in esquema["required"] if r not in argumentos]
+        raise ArgumentoInvalido(f"Argumentos no permitidos: {', '.join(prefijo + d for d in sorted(desconocidos))}.")
+    faltantes = [prefijo + r for r in esquema.get("required", []) if r not in argumentos]
     if faltantes:
         raise ArgumentoInvalido(f"Faltan argumentos obligatorios: {', '.join(faltantes)}.")
-    return {k: _validar_valor(k, v, propiedades[k]) for k, v in argumentos.items()}
+    return {k: _validar_valor(prefijo + k, v, propiedades[k]) for k, v in argumentos.items()}
+
+
+def validar_argumentos(nombre_tool: str, argumentos) -> dict:
+    """Valida y normaliza los argumentos de una tool. Lanza ArgumentoInvalido."""
+    if not isinstance(argumentos, dict):
+        raise ArgumentoInvalido("Los argumentos deben ser un objeto JSON.")
+    return _validar_objeto(argumentos, ESQUEMAS[nombre_tool])
 
 
 # ── Ejecutor ────────────────────────────────────────────────────
@@ -187,6 +211,7 @@ class EjecutorHerramientas:
             'calcular_capacidad_disponible': self._calcular_capacidad_disponible,
             'crear_movimiento': self._crear_movimiento,
             'preparar_cambio': self._preparar_cambio,
+            'preparar_plan_presupuestos': self._preparar_plan_presupuestos,
             'obtener_estado_ahorros': self._obtener_estado_ahorros,
             'obtener_estado_presupuestos': self._obtener_estado_presupuestos,
             'generar_reporte_descarga': self._generar_reporte_descarga,
@@ -512,6 +537,82 @@ class EjecutorHerramientas:
         if not cambios:
             return {"error": "Indica qué cambiar: nuevo_monto, nueva_descripcion o nueva_categoria."}
         return self._preparar(AccionPendiente.Tipo.EDITAR_MOVIMIENTO, datos, f"Cambiar el {etiqueta}: " + ", ".join(cambios))
+
+    def _preparar_plan_presupuestos(self, filas, mes=None, anio=None) -> dict:
+        from presupuesto import services as pres
+
+        lleno = self._cupo_tarjetas()
+        if lleno:
+            return lleno
+        if anio is None:
+            # "enero" dicho en diciembre es el enero que viene.
+            anio = self.hoy.year + (1 if mes and mes < self.hoy.month else 0)
+        mes = mes or self.hoy.month
+        filas = [
+            {"texto": limpiar_texto(f["texto"], MAX_TEXTO_FILA) or limpiar_texto(f["categoria"], MAX_TEXTO_FILA),
+             "categoria": f["categoria"], "monto": f["monto"]}
+            for f in filas
+        ]
+        try:
+            plan = pres.construir_plan_presupuestos(self.usuario, filas, mes, anio, hoy=self.hoy)
+        except pres.ReglaPresupuestoError as exc:
+            return {"error": str(exc)}
+
+        nombre_mes = pres.NOMBRES_MES[mes]
+        ahorro = plan["ahorro"]
+        omitidas = plan["omitidas"] + [{"texto": a["texto"], "motivo": "Va como aporte de ahorro"} for a in ahorro]
+        extra = {}
+        if ahorro:
+            extra["siguiente_paso"] = "Usa preparar_aporte para: " + ", ".join(
+                f"{a['texto']} ({acciones.formatear_cop(a['monto'])})" for a in ahorro
+            )
+        if not plan["filas"]:
+            return {
+                "estado": "SIN_TARJETA",
+                "motivo": "Ninguna fila quedó como presupuesto; no preparé tarjeta. Explícale al usuario por qué.",
+                "omitidas": omitidas,
+                **extra,
+            }
+
+        n = len(plan["filas"])
+        resumen = (
+            f"Presupuestos de {nombre_mes} {anio}: {n} {'categoría' if n == 1 else 'categorías'} "
+            f"por {acciones.formatear_cop(plan['total'])}"
+        )
+        if omitidas:
+            resumen += f" ({len(omitidas)} omitidas)"
+        inicio = date.fromisoformat(plan["periodo"]["inicio"])
+        fin = date.fromisoformat(plan["periodo"]["fin"])
+        detalle = {
+            "titulo": f"Presupuestos de {nombre_mes} ({pres.formatear_rango(inicio, fin)})",
+            "filas": [self._fila_detalle_plan(f, plan["periodo"]) for f in plan["filas"]],
+            "omitidas": omitidas,
+            "total": acciones.formatear_cop(plan["total"]),
+        }
+        datos = {"periodo": plan["periodo"], "filas": plan["filas"], "omitidas": omitidas}
+        resultado = self._preparar(AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS, datos, resumen, detalle)
+        if plan["omitidas"]:
+            resultado["omitidas"] = plan["omitidas"]
+        resultado.update(extra)
+        return resultado
+
+    @staticmethod
+    def _fila_detalle_plan(fila, periodo) -> dict:
+        from presupuesto.services import formatear_rango
+
+        etiqueta = fila["categoria_nombre"] + (f" · {fila['descripcion']}" if fila["descripcion"] else "")
+        operacion = fila["operacion"]
+        if operacion == "CREAR":
+            nota = "Crear"
+        else:
+            verbo = "Renovar" if operacion == "RENOVAR" else "Actualizar"
+            nota = f"{verbo} (antes {acciones.formatear_cop(fila['limite_anterior'])})"
+        if operacion == "ACTUALIZAR" and (fila["inicio"], fila["fin"]) != (periodo["inicio"], periodo["fin"]):
+            # Se edita el presupuesto vigente con su propio rango: la tarjeta lo dice.
+            nota += f"; período {formatear_rango(date.fromisoformat(fila['inicio']), date.fromisoformat(fila['fin']))}"
+        if fila["gastado"] is not None and Decimal(fila["gastado"]) > Decimal(fila["monto"]):
+            nota += f"; ya gastaste {acciones.formatear_cop(fila['gastado'])}"
+        return {"etiqueta": etiqueta, "monto": acciones.formatear_cop(fila["monto"]), "nota": nota}
 
     # ── Archivos ────────────────────────────────────────────────
 

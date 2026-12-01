@@ -20,6 +20,7 @@ from categorias.models import Categoria
 from dashboard.services import obtener_disponible
 from movimientos.models import Movimiento
 from presupuesto.models import Presupuesto
+from presupuesto.services import NOMBRES_MES, ReglaPresupuestoError, aplicar_plan_presupuestos
 
 from .models import AccionPendiente
 
@@ -88,6 +89,7 @@ def confirmar_accion(usuario, token) -> str:
         AccionPendiente.Tipo.EDITAR_MOVIMIENTO: _editar_movimiento,
         AccionPendiente.Tipo.ELIMINAR_MOVIMIENTO: _eliminar_movimiento,
         AccionPendiente.Tipo.ELIMINAR_PRESUPUESTO: _eliminar_presupuesto,
+        AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS: _aplicar_plan_presupuestos,
     }
     try:
         with transaction.atomic():
@@ -180,3 +182,12 @@ def _eliminar_presupuesto(usuario, datos) -> str:
     texto = f"Eliminé el presupuesto de {pres.categoria.nombre}."
     pres.delete()
     return texto
+
+
+def _aplicar_plan_presupuestos(usuario, datos) -> str:
+    try:
+        aplicados = aplicar_plan_presupuestos(usuario, datos)
+    except ReglaPresupuestoError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    mes = NOMBRES_MES[datetime.fromisoformat(datos["periodo"]["inicio"]).month]
+    return f"Listo: {len(aplicados)} presupuestos aplicados para {mes}."

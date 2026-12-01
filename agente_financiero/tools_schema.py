@@ -18,6 +18,8 @@ MAX_TEXTO_CORTO = 60
 MAX_DESCRIPCION = 255
 ANIO_MIN, ANIO_MAX = 2000, 2100
 MONTO_MAX = 9999999999
+MAX_TEXTO_FILA = 80
+MAX_FILAS_PLAN = 20
 
 _MES = {"type": "integer", "minimum": 1, "maximum": 12}
 _ANIO = {"type": "integer", "minimum": ANIO_MIN, "maximum": ANIO_MAX}
@@ -126,6 +128,29 @@ TOOLS = [
             "nueva_categoria": _CATEGORIA,
         },
         ["accion", "referencia_id"],
+    ),
+    _tool(
+        "preparar_plan_presupuestos",
+        "Prepara en una sola tarjeta los presupuestos de un mes (tabla o lista de montos por categoría); "
+        "no guarda nada. Una fila por línea del usuario, con su texto original.",
+        {
+            "filas": {
+                "type": "array", "minItems": 1, "maxItems": MAX_FILAS_PLAN,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "texto": {"type": "string", "maxLength": MAX_TEXTO_FILA, "description": "Lo que escribió el usuario."},
+                        "categoria": {**_CATEGORIA, "description": "Categoría de egreso más parecida."},
+                        "monto": _MONTO,
+                    },
+                    "required": ["texto", "categoria", "monto"],
+                    "additionalProperties": False,
+                },
+            },
+            "mes": _MES,
+            "anio": _ANIO,
+        },
+        ["filas"],
     ),
     # ── Archivos ───────────────────────────────────────────────
     _tool(

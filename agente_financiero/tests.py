@@ -1282,3 +1282,143 @@ def test_tarjeta_con_detalle_viaja_en_bloques(client_auto, usuario):
     guardada = next(b for b in historial[-1]["bloques"] if b["tipo"] == "confirmacion")
     assert guardada["detalle"] == detalle
     assert AccionPendiente.objects.get(token=tarjeta["token"]).datos["detalle"] == detalle
+
+
+# ── Plan de presupuestos en bloque ────────────────────────────────────────────
+
+def _args_plan(*filas, **extra):
+    hoy = timezone.localdate()
+    return {"filas": [{"texto": t, "categoria": c, "monto": m} for t, c, m in filas],
+            "mes": hoy.month, "anio": hoy.year, **extra}
+
+
+@pytest.fixture
+def cats_plan():
+    return {n: Categoria.objects.get_or_create(nombre=n, tipo="EGRESO")[0] for n in ("Transporte", "Salud")}
+
+
+def test_tool_plan_crea_una_tarjeta_con_detalle(usuario, cats_plan):
+    from presupuesto.services import MESES_CORTOS, NOMBRES_MES
+    import calendar as cal
+    hoy = timezone.localdate()
+    fin = cal.monthrange(hoy.year, hoy.month)[1]
+    corto = MESES_CORTOS[hoy.month]
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_plan_presupuestos", _args_plan(
+        ("Bus", "Transporte", 80000), ("Gafas", "Salud", 461000),
+        ("Apoyo familiar", "Familia", 200000), ("Ahorro / emergencia", "Ahorro", 300000),
+    )))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert res["siguiente_paso"].startswith("Usa preparar_aporte para: Ahorro / emergencia")
+    assert len(e.tarjetas) == 1
+    tarjeta = e.tarjetas[0]
+    mes = NOMBRES_MES[hoy.month]
+    assert tarjeta["resumen"] == f"Presupuestos de {mes} {hoy.year}: 2 categorías por $541.000 (2 omitidas)"
+    detalle = tarjeta["detalle"]
+    assert detalle["titulo"] == f"Presupuestos de {mes} (1 {corto} – {fin} {corto})"
+    assert detalle["filas"] == [
+        {"etiqueta": "Transporte · Bus", "monto": "$80.000", "nota": "Crear"},
+        {"etiqueta": "Salud · Gafas", "monto": "$461.000", "nota": "Crear"},
+    ]
+    assert detalle["omitidas"] == [
+        {"texto": "Apoyo familiar", "motivo": "Sin categoría de gasto que coincida"},
+        {"texto": "Ahorro / emergencia", "motivo": "Va como aporte de ahorro"},
+    ]
+    assert detalle["total"] == "$541.000"
+    accion = AccionPendiente.objects.get(token=tarjeta["token"])
+    assert accion.tipo == AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS
+    assert len(accion.datos["filas"]) == 2
+    assert not Presupuesto.objects.filter(usuario=usuario).exists()
+
+
+def test_tool_plan_notas_de_renovar_y_actualizar(usuario, cats_plan):
+    hoy = timezone.localdate()
+    inicio = hoy.replace(day=1)
+    Presupuesto.objects.create(usuario=usuario, categoria=cats_plan["Transporte"], limite=Decimal("300000"),
+                               fecha_inicio=inicio - timedelta(days=30), fecha_fin=inicio - timedelta(days=1),
+                               is_activo=False)
+    import calendar as cal
+    fin = hoy.replace(day=cal.monthrange(hoy.year, hoy.month)[1])
+    Presupuesto.objects.create(usuario=usuario, categoria=cats_plan["Salud"], limite=Decimal("500000"),
+                               fecha_inicio=inicio, fecha_fin=fin, is_activo=True)
+    Movimiento.objects.create(usuario=usuario, categoria=cats_plan["Salud"], tipo="EGRESO", monto=Decimal("120000"))
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Transporte", "Transporte", 80000), ("Salud", "Salud", 100000)))
+    notas = [f["nota"] for f in e.tarjetas[0]["detalle"]["filas"]]
+    assert notas == ["Renovar (antes $300.000)", "Actualizar (antes $500.000); ya gastaste $120.000"]
+    assert e.tarjetas[0]["detalle"]["omitidas"] == []
+
+
+def test_tool_plan_solo_ahorro_no_crea_tarjeta(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_plan_presupuestos", _args_plan(("Fondo de emergencia", "Ahorro", 300000))))
+    assert e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+    assert "preparar_aporte" in res["siguiente_paso"]
+
+
+def test_tool_plan_mes_pasado_devuelve_error(usuario, cats_plan):
+    pasado = timezone.localdate().replace(day=1) - timedelta(days=1)
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_plan_presupuestos", _args_plan(
+        ("Bus", "Transporte", 80000), mes=pasado.month, anio=pasado.year)))
+    assert "Ese mes ya pasó" in res["error"]
+    assert e.tarjetas == []
+
+
+def test_plan_rechaza_monto_no_numerico(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    for monto in ("$461.000", "461.000", "abc"):
+        res = json.loads(e.ejecutar("preparar_plan_presupuestos", _args_plan(("Gafas", "Salud", monto))))
+        assert "número" in res["error"] and "monto" in res["error"]
+    assert e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_plan_rechaza_filas_mal_formadas(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    assert "error" in json.loads(e.ejecutar("preparar_plan_presupuestos", {"filas": []}))
+    assert "error" in json.loads(e.ejecutar("preparar_plan_presupuestos", {"filas": "Bus 80000"}))
+    assert "error" in json.loads(e.ejecutar("preparar_plan_presupuestos", {
+        "filas": [{"texto": "Bus", "categoria": "Transporte", "monto": 1, "extra": 1}]}))
+    assert "error" in json.loads(e.ejecutar("preparar_plan_presupuestos", {
+        "filas": [{"texto": "Bus", "monto": 1}]}))
+    assert e.tarjetas == []
+
+
+def test_plan_corregido_reemplaza_al_anterior(usuario, cats_plan):
+    primero = EjecutorHerramientas(usuario)
+    primero.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000)))
+    segundo = EjecutorHerramientas(usuario)
+    segundo.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 90000)))
+    vieja = AccionPendiente.objects.get(token=primero.tarjetas[0]["token"])
+    nueva = AccionPendiente.objects.get(token=segundo.tarjetas[0]["token"])
+    assert vieja.estado == AccionPendiente.Estado.CANCELADA
+    assert nueva.estado == AccionPendiente.Estado.PENDIENTE
+    assert AccionPendiente.objects.filter(usuario=usuario, estado="PENDIENTE").count() == 1
+
+
+def test_confirmar_plan_aplica_todo(client_auto, usuario, cats_plan):
+    from presupuesto.services import NOMBRES_MES
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000), ("Gafas", "Salud", 461000)))
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 200
+    assert resp.json()["mensaje"] == f"Listo: 2 presupuestos aplicados para {NOMBRES_MES[timezone.localdate().month]}."
+    assert Presupuesto.objects.filter(usuario=usuario, is_activo=True).count() == 2
+
+
+def test_confirmar_plan_falla_si_cambio_el_estado(client_auto, usuario, cats_plan):
+    import calendar as cal
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000), ("Gafas", "Salud", 461000)))
+    token = e.tarjetas[0]["token"]
+    hoy = timezone.localdate()
+    Presupuesto.objects.create(usuario=usuario, categoria=cats_plan["Salud"], limite=Decimal("1000"),
+                               fecha_inicio=hoy.replace(day=1),
+                               fecha_fin=hoy.replace(day=cal.monthrange(hoy.year, hoy.month)[1]), is_activo=True)
+    resp = client_auto.post(f"/api/agente/acciones/{token}/confirmar/")
+    assert resp.status_code == 400
+    assert AccionPendiente.objects.get(token=token).estado == AccionPendiente.Estado.FALLIDA
+    assert not Presupuesto.objects.filter(usuario=usuario, categoria=cats_plan["Transporte"]).exists()
+    assert Presupuesto.objects.filter(usuario=usuario).count() == 1

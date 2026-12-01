@@ -95,6 +95,7 @@ class AccionPendiente(models.Model):
         EDITAR_MOVIMIENTO = "EDITAR_MOVIMIENTO", "Editar movimiento"
         ELIMINAR_MOVIMIENTO = "ELIMINAR_MOVIMIENTO", "Eliminar movimiento"
         ELIMINAR_PRESUPUESTO = "ELIMINAR_PRESUPUESTO", "Eliminar presupuesto"
+        APLICAR_PLAN_PRESUPUESTOS = "APLICAR_PLAN_PRESUPUESTOS", "Aplicar plan de presupuestos"
 
     class Estado(models.TextChoices):
         PENDIENTE = "PENDIENTE", "Pendiente"
