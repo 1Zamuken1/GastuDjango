@@ -1,0 +1,238 @@
+/* ═══════════════════════════════════════════════════════════════
+   vista_movimientos.css — Barra de herramientas de Ingresos y Egresos
+   (plantilla movimientos/includes/_vista_movimientos.html)
+
+   Mismo lenguaje que el agente: superficie plana, una sola cifra en el color del
+   modulo (--card-acento*, definido en ingresos.css / egresos.css), cifras con
+   etiqueta pequena y separadores finos, sin cajas ni degradados.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Hero (estilos en ingresos.css / egresos.css) ── */
+/* Con el sidebar abierto el ancho util cambia mucho a igual ventana: el hero
+   mira su propio ancho y, si las cuatro cifras no caben en fila, pasan a 2 x 2
+   en lugar de cortarse. En pantallas anchas se ve igual que siempre. */
+.stats-hero { container: hero / inline-size; }
+.hero-stat__value { white-space: nowrap; }
+
+/* Cuatro cifras en fila pero con poco ancho (portatil con el sidebar abierto):
+   menos relleno lateral y cifras que se encogen un poco antes de cortarse */
+@container hero (max-width: 1240px) {
+  .stats-hero .hero-stat { padding-inline: .6rem; }
+  .stats-hero .hero-stat__value { font-size: clamp(1.1rem, 2.1cqi, 1.45rem); }
+}
+
+@container hero (max-width: 940px) {
+  .stats-hero .hero-stats { grid-template-columns: 1fr 1fr; }
+  .stats-hero .hero-stat { border-right: none; border-bottom: none; padding: .75rem 1rem; }
+  .stats-hero .hero-stat:nth-child(odd) { border-right: 1px solid var(--border); }
+  .stats-hero .hero-stat:nth-child(-n + 2) { border-bottom: 1px solid var(--border); }
+  /* El total ocupa un tercio del hero: baja de tamano con el ancho para no salirse */
+  .stats-hero .hero-total__value { font-size: clamp(1.35rem, 5.2cqi - 8px, 2.4rem); }
+}
+
+/* En movil la card del total va sola en su fila: vuelve a su tamano movil */
+@media (max-width: 640px) {
+  .stats-hero .hero-total__value { font-size: 1.8rem; }
+}
+
+/* ── Barra de herramientas ───────────────────────── */
+.mov-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .875rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.toolbar__search {
+  position: relative;
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+.toolbar__search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 .75rem 0 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+  font-size: .875rem;
+  color: var(--slate-900);
+  background: var(--slate-50);
+  outline: none;
+  transition: border-color .15s, background .15s;
+}
+.toolbar__search input:focus { border-color: var(--card-acento); background: var(--white); }
+.toolbar__search-icon {
+  position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
+  width: 1rem; height: 1rem; color: var(--slate-500); pointer-events: none;
+}
+
+.mov-toolbar__acciones {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-left: auto;
+}
+
+.mov-toolbar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  height: 38px;
+  padding: 0 .8rem;
+  white-space: nowrap;
+}
+.mov-toolbar__btn svg { width: 1rem; height: 1rem; }
+
+/* Selector de periodo */
+.mov-periodo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 .3rem;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: .625rem;
+}
+.mov-periodo__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .2rem;
+  height: 100%;
+  padding: 0 .4rem;
+  border: none;
+  background: none;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--slate-700);
+  cursor: pointer;
+}
+.mov-periodo__btn svg { width: .8rem; height: .8rem; color: var(--slate-500); }
+.mov-periodo__btn:focus-visible,
+.mov-periodo__opcion:focus-visible,
+.mov-descargar summary:focus-visible {
+  outline: 2px solid var(--card-acento);
+  outline-offset: 2px;
+  border-radius: .45rem;
+}
+.mov-periodo__divisor {
+  width: 1px;
+  height: 16px;
+  background: var(--gastu-linea-fuerte);
+}
+.mov-periodo__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  min-width: 160px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: .35rem;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .12);
+}
+.mov-periodo__menu--anio { left: auto; right: 0; min-width: 110px; }
+/* Tailwind carga antes: sin esto display:flex pisaria a .hidden */
+.mov-periodo__menu.hidden,
+.mov-periodo__btn.hidden,
+.mov-periodo__divisor.hidden { display: none; }
+
+.mov-periodo__opcion {
+  width: 100%;
+  padding: .45rem .75rem;
+  border: none;
+  border-radius: .5rem;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+  font-size: .85rem;
+  font-weight: 500;
+  color: var(--slate-600);
+  cursor: pointer;
+}
+.mov-periodo__opcion:hover { background: var(--slate-100); }
+.mov-periodo__opcion.is-activa {
+  background: var(--card-acento-claro);
+  color: var(--card-acento-oscuro);
+  font-weight: 700;
+}
+
+/* Menu Descargar (PDF, Excel, CSV) */
+.mov-descargar { position: relative; }
+.mov-descargar summary { list-style: none; cursor: pointer; }
+.mov-descargar summary::-webkit-details-marker { display: none; }
+.mov-descargar__flecha { transition: transform .15s; }
+.mov-descargar[open] .mov-descargar__flecha { transform: rotate(180deg); }
+.mov-descargar__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: .15rem;
+  min-width: 160px;
+  padding: .35rem;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .12);
+}
+.btn-export {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  width: 100%;
+  padding: .5rem .75rem;
+  border: none;
+  border-radius: .5rem;
+  background: none;
+  font-family: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.btn-export svg { width: 1rem; height: 1rem; }
+.btn-export--pdf   { color: #b91c1c; }
+.btn-export--pdf:hover   { background: #fef2f2; }
+.btn-export--excel { color: #15803d; }
+.btn-export--excel:hover { background: #f0fdf4; }
+.btn-export--csv   { color: #1d4ed8; }
+.btn-export--csv:hover   { background: #eff6ff; }
+
+.mov-toolbar__nuevo { height: 38px; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .mov-toolbar { padding: .75rem; gap: .6rem; }
+  .toolbar__search { flex-basis: 100%; max-width: none; }
+  .mov-toolbar__acciones { width: 100%; margin-left: 0; }
+  .mov-periodo { flex: 1 1 auto; justify-content: space-between; }
+  .mov-toolbar__nuevo { flex: 1 1 100%; justify-content: center; }
+}
+@media (max-width: 420px) {
+  /* Solo iconos en Historial y Descargar: el texto queda en aria-label */
+  .mov-toolbar__btn span { display: none; }
+  .mov-toolbar__btn { padding: 0 .7rem; }
+}
+
+/* ── Estado vacio ────────────────────────────────── */
+.mov-vacio {
+  padding: 2.25rem 1rem;
+  border: 1px dashed var(--gastu-linea-fuerte);
+  border-radius: .875rem;
+  text-align: center;
+}
+.mov-vacio svg { display: block; width: 2.5rem; height: 2.5rem; margin: 0 auto .5rem; color: var(--slate-300); }
+.mov-vacio__titulo { margin: 0; font-weight: 600; color: var(--gastu-ink-muted); }
+.mov-vacio__sub { margin: .25rem 0 0; font-size: .85rem; color: var(--slate-500); }

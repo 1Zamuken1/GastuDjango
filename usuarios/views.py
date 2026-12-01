@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.conf import settings
 
 from .forms import UsuarioCreationForm, LoginForm, PerfilForm
+from .services import AVATARES, avatar_de, cambiar_avatar, foto_de_perfil
 from notificaciones.preferencias.models import PreferenciasAlertas
 from notificaciones.preferencias.forms import PreferenciasAlertasForm
 from notificaciones.preferencias.service import PreferenciasService
@@ -19,7 +20,7 @@ from notificaciones.preferencias.service import PreferenciasService
 #  REGISTER
 # ──────────────────────────────────────────────────────────────
 
-@ratelimit(key='ip', rate='10/h', block=False)
+@ratelimit(key='ip', rate='10/h', method='POST', block=False)
 def register_view(request):
     if getattr(request, 'limited', False):
         messages.error(request, 'Demasiadas solicitudes de registro. Por favor intenta mas tarde.')
@@ -48,7 +49,8 @@ def register_view(request):
 # ──────────────────────────────────────────────────────────────
 
 
-@ratelimit(key='ip', rate='5/m', block=False)
+@ratelimit(key='ip', rate='5/m', method='POST', block=False)
+@ratelimit(key='gastu_django.ratelimit_keys.email_login', rate='20/h', method='POST', block=False)
 def login_view(request):
     """
     Login de usuarios por EMAIL + contrasena.
@@ -87,8 +89,15 @@ def login_view(request):
 def logout_view(request):
     """
     Cierra la sesion y redirige al home de la landing.
+
+    Solo por POST (con CSRF): por GET cualquier sitio podria cerrar la sesion
+    de la victima con un <img src="/logout/">. Un GET no cierra nada.
     """
-    logout(request)
+    if request.method == 'POST':
+        logout(request)
+        return redirect(settings.LOGOUT_REDIRECT_URL)
+    if request.user.is_authenticated:
+        return redirect(settings.LOGIN_REDIRECT_URL)
     return redirect(settings.LOGOUT_REDIRECT_URL)
 
 
@@ -217,4 +226,19 @@ def perfil_view(request):
         'total_no_leidas': total_no_leidas,
         'recuentos_modulos': recuentos_modulos,
         'notificaciones_modulo_choices': Notificacion.Modulo.choices,
+        'foto_perfil': foto_de_perfil(request.user),
+        'avatar_actual': avatar_de(request.user),
+        'avatares': AVATARES,
     })
+
+
+@login_required
+@require_POST
+@ratelimit(key='user', rate='30/m', block=True)
+def cambiar_avatar_view(request):
+    """Cambia el avatar del usuario por uno del pool ("" = automatico)."""
+    try:
+        avatar = cambiar_avatar(request.user, request.POST.get('avatar', ''))
+    except ValueError as error:
+        return JsonResponse({'ok': False, 'error': str(error)}, status=400)
+    return JsonResponse({'ok': True, 'avatar': avatar})

@@ -17,7 +17,16 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("SECRET_KEY no configurada en las variables de entorno.")
 
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
-GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
+# llama-3.3-70b-versatile fue retirado de Groq (responde 404). gpt-oss-120b es el
+# mejor de la cuenta con tools; qwen3.8 queda de respaldo si el principal falla.
+GROQ_MODEL = os.getenv('GROQ_MODEL', 'openai/gpt-oss-120b')
+# Respaldos en orden (cada modelo tiene su propia cuota por minuto en Groq).
+GROQ_MODEL_RESPALDO = os.getenv('GROQ_MODEL_RESPALDO', 'openai/gpt-oss-20b,qwen/qwen3.8-27b')
+GROQ_REASONING_EFFORT = os.getenv('GROQ_REASONING_EFFORT', 'low')
+# Modelo de la lectura de alertas bancarias (captura); por defecto el mismo.
+GROQ_MODEL_CAPTURA = os.getenv('GROQ_MODEL_CAPTURA', GROQ_MODEL)
+# Mensajes al agente por usuario y por dia (protege la cuota de Groq).
+AGENTE_MAX_MENSAJES_DIA = int(os.getenv('AGENTE_MAX_MENSAJES_DIA', '100'))
 
 # ── Hosts y Seguridad ─────────────────────────────────────────
 _allowed_hosts_env = os.getenv('ALLOWED_HOSTS')
@@ -69,6 +78,7 @@ INSTALLED_APPS = [
     'presupuesto',
     'categorias',
     'historial',
+    'captura_bancaria',
     'channels',
 ]
 
@@ -89,6 +99,7 @@ MIDDLEWARE = [
     *(['django_browser_reload.middleware.BrowserReloadMiddleware'] if DEBUG else []),
     # 🔹 Separación de contextos Admin / Usuario 🔹───────────────
     'gastu_django.middleware.AdminAreaMiddleware',
+    'gastu_django.middleware.ContentSecurityPolicyMiddleware',
 ]
 
 ROOT_URLCONF = 'gastu_django.urls'
@@ -105,6 +116,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'django.template.context_processors.request',
                 'notificaciones.context_processors.notificaciones_count',
+                'captura_bancaria.interruptor.contexto_captura',
             ],
         },
     },
@@ -181,12 +193,19 @@ STATICFILES_DIRS = [
     os.path.join(BASE_DIR, 'static'),
 ]
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-# Whitenoise: en produccion comprime y sirve con hash de versión
-STATICFILES_STORAGE = (
-    'whitenoise.storage.CompressedManifestStaticFilesStorage'
-    if not DEBUG
-    else 'django.contrib.staticfiles.storage.StaticFilesStorage'
-)
+# Estaticos con hash de version en produccion: cada cambio de CSS/JS genera
+# un nombre de archivo nuevo, asi el navegador nunca usa una copia vieja aunque
+# nginx los cachee 30 dias. Django 5.1+ ignora STATICFILES_STORAGE; va en STORAGES.
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            if not DEBUG
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # ──────────────────────────────────────────────────────────────
@@ -258,6 +277,24 @@ EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', 'soporte.gastuapp@gmail.com')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
 
+# ──────────────────────────────────────────────────────────────
+# CAPTURA BANCARIA (correo reenviado)
+# ──────────────────────────────────────────────────────────────
+# Interruptor de la captura automatica. Apagada por defecto en produccion
+# (DEBUG=False) hasta montar el servidor de correo; CAPTURA_HABILITADA=True la enciende.
+CAPTURA_HABILITADA = os.getenv('CAPTURA_HABILITADA', 'True' if DEBUG else 'False').strip().lower() in ('true', '1', 't')
+
+# Dominio de las direcciones de captura (alias@CAPTURA_DOMINIO).
+CAPTURA_DOMINIO = os.getenv('CAPTURA_DOMINIO', 'gastu.duckdns.org')
+# URL interna a la que el servidor SMTP entrega cada correo recibido.
+CAPTURA_INGESTA_URL = os.getenv('CAPTURA_INGESTA_URL', 'http://127.0.0.1:8000/captura/api/ingesta/')
+# Secreto compartido entre el servidor SMTP y Django. Obligatorio en produccion.
+CAPTURA_INGESTA_TOKEN = os.getenv('CAPTURA_INGESTA_TOKEN', 'dev-captura-token' if DEBUG else '')
+# Leer con IA (Groq) las alertas que el parser de reglas no reconoce.
+CAPTURA_USAR_IA = os.getenv('CAPTURA_USAR_IA', 'True') == 'True'
+# Lecturas con IA al dia por buzon para correos sin firma DKIM (pueden ser falsos).
+CAPTURA_IA_MAX_SIN_DKIM = int(os.getenv('CAPTURA_IA_MAX_SIN_DKIM', '20'))
+
 # --------------------------------------------------------------
 # CONFIGURACI�N DE SEGURIDAD (HARDENING)
 # --------------------------------------------------------------
@@ -280,6 +317,25 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000  # 1 ano
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+
+# Content-Security-Policy. En Report-Only hasta sacar los scripts en linea de
+# las plantillas; las violaciones salen en la consola del navegador.
+CSP_REPORT_ONLY = os.getenv('CSP_REPORT_ONLY', 'True') == 'True'
+CSP_POLITICA = '; '.join([
+    "default-src 'self'",
+    "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https://*.googleusercontent.com",
+    "connect-src 'self' ws: wss:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self' https://accounts.google.com",
+])
+
+# Rate limit por IP real del cliente (detras de nginx REMOTE_ADDR es el proxy).
+RATELIMIT_IP_META_KEY = 'gastu_django.ratelimit_keys.ip_cliente'
 
 # --------------------------------------------------------------
 # REST FRAMEWORK SEGURIDAD POR DEFECTO
