@@ -18,6 +18,10 @@ MSG_SIN_CUPO = (
     "Llegaste al límite de consultas de hoy. Mañana se renueva; mientras tanto puedes registrar "
     "movimientos desde Ingresos y Egresos."
 )
+MSG_INFORME_SIN_CUPO = (
+    "Hoy ya usaste tus informes completos; te dejé una versión resumida. "
+    "El informe completo se renueva mañana."
+)
 
 
 def _normalizar(texto: str) -> str:

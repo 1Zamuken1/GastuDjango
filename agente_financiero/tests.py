@@ -1146,6 +1146,32 @@ class TestChatGateway:
             _post(client_auto, "hazme un informe del mes")
         assert mock.call_args.kwargs["tarea"] == "chat"
 
+    def test_informe_sin_cupo_agrega_nota(self, client_auto, settings, usuario):
+        from agente_financiero.chat_ia import MSG_INFORME_SIN_CUPO
+        settings.IA_CUPO_DIARIO_INFORMES = 0
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado("resumen")):
+            data = _post(client_auto, "hazme un informe del mes").json()
+        assert data["bloques"][-1] == {"tipo": "texto", "texto": MSG_INFORME_SIN_CUPO}
+        bot = MensajeChat.objects.get(usuario=usuario, rol="bot")
+        assert bot.bloques[-1]["texto"] == MSG_INFORME_SIN_CUPO
+
+    def test_pasar_a_informe_sin_cupo_agrega_nota(self, client_auto, settings):
+        from agente_financiero.chat_ia import MSG_INFORME_SIN_CUPO
+        settings.IA_CUPO_DIARIO_INFORMES = 0
+
+        def conversar(**kw):
+            assert kw["al_pasar_a_informe"]() is False
+            return hacer_resultado("version corta")
+
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=conversar):
+            data = _post(client_auto, "cuanto gaste hoy").json()
+        assert data["bloques"][-1]["texto"] == MSG_INFORME_SIN_CUPO
+
+    def test_sin_nota_cuando_hay_cupo_de_informe(self, client_auto):
+        with patch("agente_financiero.api_views.conversar_con_tools", return_value=hacer_resultado("ok")):
+            data = _post(client_auto, "hazme un informe del mes").json()
+        assert "bloques" not in data or all("renueva" not in b.get("texto", "") for b in data["bloques"])
+
     def test_endpoint_modos_devuelve_cupo_y_modelos(self, client_auto):
         data = client_auto.get("/api/agente/modos/").json()
         assert data["ok"] is True and data["modo_actual"] == "RAPIDO"

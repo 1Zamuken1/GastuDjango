@@ -20,6 +20,7 @@ from ia_gateway.servicios import SinRespuestaIA, conversar_con_tools
 from usuarios.models import Preferencias
 
 from .chat_ia import (
+    MSG_INFORME_SIN_CUPO,
     MSG_SIN_CUPO,
     MSG_SISTEMA_RESERVA,
     TOOLS_DE_INFORME,
@@ -59,6 +60,12 @@ def _con_tarjetas(bloques, respuesta, tarjetas):
         return bloques
     base = list(bloques) if bloques else [{"tipo": "texto", "texto": respuesta}]
     return base + tarjetas
+
+
+def _con_nota_informe(bloques, respuesta):
+    """Agrega la nota de que el informe completo se renueva mañana."""
+    base = list(bloques) if bloques else [{"tipo": "texto", "texto": respuesta}]
+    return base + [{"tipo": "texto", "texto": MSG_INFORME_SIN_CUPO}]
 
 
 def _estado_tarjetas(usuario, mensajes):
@@ -142,8 +149,16 @@ class ChatView(View):
             return self._responder_sin_cupo(request.user, pregunta)
 
         tarea = "accion" if decision.solo_acciones else detectar_tarea(pregunta)
+        informe_sin_cupo = []
         if tarea == "informe" and not cobrar_informe(request.user):
             tarea = "chat"
+            informe_sin_cupo.append(True)
+
+        def pasar_a_informe():
+            permitido = cobrar_informe(request.user)
+            if not permitido:
+                informe_sin_cupo.append(True)
+            return permitido
 
         try:
             datos = RecolectorDatos(request.user).recolectar_todo()
@@ -173,13 +188,15 @@ class ChatView(View):
                 al_iniciar_intento=ejecutor.reiniciar_tarjetas,
                 tools_de_informe=TOOLS_DE_INFORME,
                 # Si la tarea ya es informe, el cupo se cobro arriba: no se cobra de nuevo al llamar la tool.
-                al_pasar_a_informe=(lambda: cobrar_informe(request.user)) if tarea != "informe" else None,
+                al_pasar_a_informe=pasar_a_informe if tarea != "informe" else None,
             )
             respuesta = limpiar_eco_interno(resultado.texto)
             if not respuesta and ejecutor.tarjetas:
                 respuesta = "Te dejé lista la acción. Revísala y confirma si está bien."
             bloques, animo, procedencia = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=respuesta)
             bloques = _con_tarjetas(bloques, respuesta, ejecutor.tarjetas)
+            if informe_sin_cupo:
+                bloques = _con_nota_informe(bloques, respuesta)
             modelo = etiqueta_modelo(resultado, decision)
             MensajeChat.objects.create(
                 usuario=request.user, rol="bot", contenido=respuesta or "",
@@ -201,9 +218,10 @@ class ChatView(View):
             # Si una herramienta ya preparo tarjetas (acciones o descargas) antes de que
             # fallara una vuelta posterior, se entregan igual: perderlas obligaba al usuario
             # a repetir la peticion y dejaba acciones huerfanas.
-            if ejecutor.tarjetas:
+            tarjetas_listas = ejecutor.tarjetas or ejecutor.tarjetas_preparadas()
+            if tarjetas_listas:
                 txt_resp = "Te dejé esto listo, aunque no alcancé a redactar el resto de la respuesta. Revisa la tarjeta:"
-                bloques_tj = _con_tarjetas(None, txt_resp, ejecutor.tarjetas)
+                bloques_tj = _con_tarjetas(None, txt_resp, tarjetas_listas)
                 MensajeChat.objects.create(
                     usuario=request.user, rol="bot", contenido=txt_resp, bloques=bloques_tj, animo="normal",
                 )

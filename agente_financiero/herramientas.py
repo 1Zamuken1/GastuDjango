@@ -142,6 +142,25 @@ class EjecutorHerramientas:
         """Vacia las tarjetas al reintentar con otro modelo; la memoria de resultados se conserva."""
         self.tarjetas = []
 
+    def tarjetas_preparadas(self) -> list:
+        """Todas las tarjetas memorizadas (sin repetir) cuya accion sigue pendiente.
+
+        Sirve cuando la cadena de modelos falla despues de reiniciar `tarjetas`: las
+        acciones ya existen en la base y el usuario debe poder verlas.
+        """
+        vistas = []
+        for grupo in self._memo_tarjetas.values():
+            for tarjeta in grupo:
+                if tarjeta not in vistas:
+                    vistas.append(tarjeta)
+        tokens = [t["token"] for t in vistas if t.get("tipo") == "confirmacion"]
+        vigentes = set(
+            AccionPendiente.objects.filter(
+                usuario=self.usuario, token__in=tokens, estado=AccionPendiente.Estado.PENDIENTE,
+            ).values_list("token", flat=True)
+        )
+        return [t for t in vistas if t.get("tipo") != "confirmacion" or t["token"] in vigentes]
+
     def ejecutar(self, nombre: str, argumentos) -> str:
         """Ejecuta la herramienta; una llamada repetida con los mismos argumentos devuelve lo memorizado."""
         clave = nombre + json.dumps(argumentos, sort_keys=True, default=str)
