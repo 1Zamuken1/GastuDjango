@@ -20,7 +20,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
 from ahorros.models import AhorroMeta, AporteAhorro
@@ -28,6 +28,7 @@ from categorias.busqueda import resolver_por_nombre
 from categorias.models import Categoria
 from movimientos.models import Movimiento
 from presupuesto.models import Presupuesto
+from programaciones.models import Programacion
 
 from . import acciones
 from .models import AccionPendiente
@@ -226,6 +227,8 @@ class EjecutorHerramientas:
             'preparar_plan_presupuestos': self._preparar_plan_presupuestos,
             'preparar_aporte': self._preparar_aporte,
             'preparar_meta_ahorro': self._preparar_meta_ahorro,
+            'listar_programaciones': self._listar_programaciones,
+            'preparar_estado_programacion': self._preparar_estado_programacion,
             'obtener_estado_ahorros': self._obtener_estado_ahorros,
             'obtener_estado_presupuestos': self._obtener_estado_presupuestos,
             'generar_reporte_descarga': self._generar_reporte_descarga,
@@ -693,6 +696,62 @@ class EjecutorHerramientas:
         return self._preparar(AccionPendiente.Tipo.REGISTRAR_APORTE, {
             "meta_id": elegida.id, "monto": str(monto), "extraordinario": extraordinario,
             "aporte_id": cuota.id if cuota else None,
+        }, resumen)
+
+    # ── Programaciones ──────────────────────────────────────────
+
+    def _listar_programaciones(self) -> dict:
+        progs = Programacion.objects.filter(usuario=self.usuario).select_related("categoria").order_by(
+            "-activo", F("proxima_ejecucion").asc(nulls_last=True), "id",
+        )[:50]
+        return {"programaciones": [{
+            "id": p.id,
+            "descripcion": limpiar_texto(p.descripcion, 100),
+            "categoria": limpiar_texto(p.categoria.nombre, 60),
+            "tipo": p.tipo,
+            "monto": acciones.formatear_cop(p.monto_programado),
+            "frecuencia": p.frecuencia,
+            "activo": p.activo,
+            "proxima_ejecucion": p.proxima_ejecucion.isoformat() if p.proxima_ejecucion else None,
+        } for p in progs]}
+
+    @staticmethod
+    def _nombre_programacion(prog) -> str:
+        return prog.descripcion or prog.categoria.nombre
+
+    def _preparar_estado_programacion(self, programacion, activo, programacion_id=None) -> dict:
+        from programaciones import services as progs_services
+
+        lleno = self._cupo_tarjetas()
+        if lleno:
+            return lleno
+        todas = list(Programacion.objects.filter(usuario=self.usuario).select_related("categoria").order_by("id"))
+        if programacion_id:
+            elegida = next((p for p in todas if p.id == programacion_id), None)
+        else:
+            elegida = resolver_por_nombre(todas, programacion, campos=("descripcion", "categoria__nombre"))
+        if elegida is None:
+            return {
+                "error": f"No identifiqué una única programación para '{limpiar_texto(programacion, 80)}'. "
+                         "Pregunta al usuario cuál de estas es.",
+                "programaciones_disponibles": [
+                    {"id": p.id, "nombre": limpiar_texto(self._nombre_programacion(p), 80)} for p in todas
+                ],
+            }
+        if elegida.activo == activo:
+            return {"error": "La programación ya está activa." if activo else "La programación ya está pausada."}
+        if activo and not progs_services.puede_reanudar(elegida):
+            return {"error": "Esta programación ya terminó y no se puede reanudar."}
+
+        nombre = limpiar_texto(self._nombre_programacion(elegida), 80)
+        if activo:
+            proxima = progs_services._proxima_al_reanudar(elegida, timezone.localdate())
+            resumen = f"Reanudar programación '{nombre}' (próxima: {proxima:%d/%m/%Y})"
+        else:
+            frecuencia = elegida.get_frecuencia_display().lower()
+            resumen = f"Pausar programación '{nombre}' ({frecuencia}, {acciones.formatear_cop(elegida.monto_programado)})"
+        return self._preparar(AccionPendiente.Tipo.CAMBIAR_ESTADO_PROGRAMACION, {
+            "programacion_id": elegida.id, "activo": activo,
         }, resumen)
 
     def _preparar_meta_ahorro(self, categoria, monto_meta, frecuencia, fecha_meta=None,

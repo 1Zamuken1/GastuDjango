@@ -23,6 +23,8 @@ from dashboard.services import obtener_disponible
 from movimientos.models import Movimiento
 from presupuesto.models import Presupuesto
 from presupuesto.services import NOMBRES_MES, ReglaPresupuestoError, aplicar_plan_presupuestos
+from programaciones.models import Programacion
+from programaciones.services import EstadoProgramacionError, cambiar_estado
 
 from .models import AccionPendiente
 
@@ -94,6 +96,7 @@ def confirmar_accion(usuario, token) -> str:
         AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS: _aplicar_plan_presupuestos,
         AccionPendiente.Tipo.REGISTRAR_APORTE: _registrar_aporte,
         AccionPendiente.Tipo.CREAR_META_AHORRO: _crear_meta_ahorro,
+        AccionPendiente.Tipo.CAMBIAR_ESTADO_PROGRAMACION: _cambiar_estado_programacion,
     }
     try:
         with transaction.atomic():
@@ -227,3 +230,14 @@ def _crear_meta_ahorro(usuario, datos) -> str:
     except MetaError as exc:
         raise ErrorAccion(str(exc)) from exc
     return "Meta creada."
+
+
+def _cambiar_estado_programacion(usuario, datos) -> str:
+    prog = Programacion.objects.select_for_update().filter(pk=datos["programacion_id"], usuario=usuario).first()
+    if prog is None:
+        raise ErrorAccion("La programación ya no existe.")
+    try:
+        cambiar_estado(prog, datos["activo"])
+    except EstadoProgramacionError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Programación reanudada." if datos["activo"] else "Programación pausada."

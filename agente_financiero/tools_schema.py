@@ -179,6 +179,17 @@ TOOLS = [
         },
         ["categoria", "monto_meta", "frecuencia"],
     ),
+    _tool("listar_programaciones", "Lista las programaciones del usuario con su id y estado."),
+    _tool(
+        "preparar_estado_programacion",
+        "Prepara pausar o reanudar una programación (confirma el usuario).",
+        {
+            "programacion": {"type": "string", "maxLength": MAX_TEXTO_META},
+            "activo": {"type": "boolean"},
+            "programacion_id": {"type": "integer", "minimum": 1},
+        },
+        ["programacion", "activo"],
+    ),
     # ── Archivos ───────────────────────────────────────────────
     _tool(
         "generar_reporte_descarga",

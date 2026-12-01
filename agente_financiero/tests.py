@@ -1658,3 +1658,125 @@ def test_confirmar_meta_crea_y_genera_cuotas(client_auto, usuario, cat_ahorro):
     assert (meta.categoria, meta.monto_meta, meta.cantidad_cuotas, meta.descripcion) == (cat_ahorro, Decimal("600000"), 6, "Cartagena")
     assert meta.estado == "SIN_INICIAR"
     assert meta.aporteahorro_set.count() == 6
+
+
+# ── Programaciones: listar, pausar y reanudar desde el chat ───────────────────
+
+def _prog(usuario, categoria, descripcion="Arriendo", activo=True, **extra):
+    hoy = timezone.localdate()
+    datos = dict(
+        usuario=usuario, categoria=categoria, tipo="EGRESO", descripcion=descripcion,
+        monto_programado=Decimal("800000"), frecuencia="MENSUAL", fecha_inicio=hoy - timedelta(days=60),
+        fecha_fin=None, activo=activo, proxima_ejecucion=hoy + timedelta(days=5) if activo else None,
+    )
+    datos.update(extra)
+    return Programacion.objects.create(**datos)
+
+
+def test_listar_programaciones(usuario, cat_egreso):
+    otro = Usuario.objects.create_user(email="otro@example.com", password="pass1234", username="otro")
+    pausada = _prog(usuario, cat_egreso, "Gimnasio", activo=False)
+    activa = _prog(usuario, cat_egreso, "Arriendo")
+    _prog(otro, cat_egreso, "Ajena")
+    res = _datos(EjecutorHerramientas(usuario).ejecutar("listar_programaciones", {}))
+    assert [p["id"] for p in res["programaciones"]] == [activa.id, pausada.id]
+    primera = res["programaciones"][0]
+    assert primera == {
+        "id": activa.id, "descripcion": "Arriendo", "categoria": "Comida", "tipo": "EGRESO",
+        "monto": "$800.000", "frecuencia": "MENSUAL", "activo": True,
+        "proxima_ejecucion": activa.proxima_ejecucion.isoformat(),
+    }
+    assert res["programaciones"][1]["proxima_ejecucion"] is None
+
+
+def test_preparar_pausa(usuario, cat_egreso):
+    prog = _prog(usuario, cat_egreso)
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_estado_programacion", {"programacion": "arriendo", "activo": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert e.tarjetas[0]["resumen"] == "Pausar programación 'Arriendo' (mensual, $800.000)"
+    accion = AccionPendiente.objects.get(token=e.tarjetas[0]["token"])
+    assert accion.tipo == AccionPendiente.Tipo.CAMBIAR_ESTADO_PROGRAMACION
+    assert accion.datos == {"programacion_id": prog.id, "activo": False}
+    prog.refresh_from_db()
+    assert prog.activo is True
+
+
+def test_preparar_reanudar(usuario, cat_egreso):
+    prog = _prog(usuario, cat_egreso, activo=False)
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": True}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    resumen = e.tarjetas[0]["resumen"]
+    assert resumen.startswith("Reanudar programación 'Arriendo' (próxima: ") and resumen.endswith(")")
+    prog.refresh_from_db()
+    assert prog.activo is False
+
+
+def test_mismo_estado_sin_tarjeta(usuario, cat_egreso):
+    _prog(usuario, cat_egreso)
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": True}))
+    assert "error" in res and e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_reanudar_vencida_sin_tarjeta(usuario, cat_egreso):
+    hoy = timezone.localdate()
+    _prog(usuario, cat_egreso, activo=False, fecha_inicio=hoy - timedelta(days=90), fecha_fin=hoy - timedelta(days=10))
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": True}))
+    assert res["error"] == "Esta programación ya terminó y no se puede reanudar."
+    assert e.tarjetas == []
+
+
+def test_programacion_ambigua_devuelve_lista(usuario, cat_egreso):
+    a = _prog(usuario, cat_egreso, "Arriendo casa")
+    b = _prog(usuario, cat_egreso, "Arriendo oficina")
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": False}))
+    assert {p["id"] for p in res["programaciones_disponibles"]} == {a.id, b.id}
+    assert "error" in res and e.tarjetas == []
+    por_id = EjecutorHerramientas(usuario)
+    res = _datos(por_id.ejecutar(
+        "preparar_estado_programacion", {"programacion": "Arriendo", "programacion_id": b.id, "activo": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert "Arriendo oficina" in por_id.tarjetas[0]["resumen"]
+
+
+def test_estado_programacion_rechaza_texto_en_activo(usuario, cat_egreso):
+    _prog(usuario, cat_egreso)
+    res = json.loads(EjecutorHerramientas(usuario).ejecutar(
+        "preparar_estado_programacion", {"programacion": "Arriendo", "activo": "false"}))
+    assert "Argumentos inválidos" in res["error"]
+
+
+def test_confirmar_pausa_aplica(client_auto, usuario, cat_egreso):
+    prog = _prog(usuario, cat_egreso)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": False})
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 200
+    assert resp.json()["mensaje"] == "Programación pausada."
+    prog.refresh_from_db()
+    assert prog.activo is False
+
+
+def test_confirmar_reanudar_aplica(client_auto, usuario, cat_egreso):
+    prog = _prog(usuario, cat_egreso, activo=False)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": True})
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.json()["mensaje"] == "Programación reanudada."
+    prog.refresh_from_db()
+    assert prog.activo is True and prog.proxima_ejecucion is not None
+
+
+def test_confirmar_falla_si_cambio_el_estado(client_auto, usuario, cat_egreso):
+    prog = _prog(usuario, cat_egreso)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": False})
+    Programacion.objects.filter(pk=prog.pk).update(activo=False)
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 400
+    assert AccionPendiente.objects.get(token=e.tarjetas[0]["token"]).estado == AccionPendiente.Estado.FALLIDA
