@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-gastu_db}
       POSTGRES_USER: ${POSTGRES_USER:-gastu_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gastu_password123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:

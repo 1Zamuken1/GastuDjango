@@ -5,6 +5,7 @@ Contiene la logica de negocio para importacion masiva de datos.
 
 import csv
 import io
+from categorias.iconos import icono_sugerido
 from categorias.models import Categoria
 
 
@@ -107,6 +108,7 @@ def procesar_csv_categorias(archivo_csv):
             tipo=tipo_raw,
             descripcion=descripcion or None,
             activo=activo,
+            icono=icono_sugerido(nombre),
         )
         creadas += 1
 

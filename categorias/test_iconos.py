@@ -29,14 +29,34 @@ def cliente(u):
     return c
 
 
+@pytest.mark.django_db
+def test_importar_csv_asigna_icono_sugerido():
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from panel_admin.services import procesar_csv_categorias
+    contenido = "nombre,tipo\nMascotas,EGRESO\nCategoria inventada,EGRESO\n".encode("utf-8")
+    resultado = procesar_csv_categorias(SimpleUploadedFile("c.csv", contenido))
+    assert resultado["creadas"] == 2
+    assert Categoria.objects.get(nombre="Mascotas").icono == "dog"
+    assert Categoria.objects.get(nombre="Categoria inventada").icono == "tag"
+
+
 class TestSugerencias:
     def test_categorias_base(self):
         assert icono_sugerido("Transporte") == "bus"
         assert icono_sugerido("  Alimentación ") == "utensils"
         assert icono_sugerido("Fondo de emergencia") == "shield"
 
+    def test_catalogo_ampliado(self):
+        assert icono_sugerido("Mascotas") == "dog"
+        assert icono_sugerido("Matrícula") == "graduation-cap"
+
     def test_desconocida_usa_etiqueta(self):
-        assert icono_sugerido("Mascotas") == "tag"
+        assert icono_sugerido("Categoria inventada") == "tag"
+
+    def test_todo_el_catalogo_usa_iconos_permitidos(self):
+        from categorias.iconos import ICONOS_BASE, ICONOS_CATALOGO
+        permitidos = {v for v, _ in ICONOS_CATEGORIA}
+        assert set(ICONOS_BASE.values()) | set(ICONOS_CATALOGO.values()) <= permitidos
 
     def test_sugeridos_estan_en_la_lista(self):
         permitidos = {v for v, _ in ICONOS_CATEGORIA}
