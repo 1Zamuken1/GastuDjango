@@ -396,22 +396,7 @@ class TestAlertasFallback:
 
 
 class TestGenerarAlertas:
-    @patch("agente_financiero.alertas_service.settings.GROQ_API_KEY", None)
-    def test_sin_api_key_fallback(self, usuario, cat_egreso):
-        Presupuesto.objects.create(limite=Decimal("500000"),
-            fecha_inicio=date.today() - timedelta(days=30),
-            fecha_fin=date.today() + timedelta(days=30),
-            is_activo=True, categoria=cat_egreso, usuario=usuario)
-        alertas = generar_alertas(usuario)
-        assert isinstance(alertas, list)
-
-    @patch("agente_financiero.alertas_service.requests.post")
-    def test_con_api_key(self, mock_post, usuario, cat_egreso):
-        mock_post.return_value.json.return_value = {
-            "choices": [{"message": {"content": '[{"tipo": "info", "titulo": "Test", "mensaje": "Test msg", "accion": null}]'}}]
-        }
-        mock_post.return_value.raise_for_status = lambda: None
-        mock_post.return_value.status_code = 200
+    def _datos_con_situacion(self, usuario, cat_egreso):
         Presupuesto.objects.create(limite=Decimal("500000"),
             fecha_inicio=date.today() - timedelta(days=30),
             fecha_fin=date.today() + timedelta(days=30),
@@ -420,17 +405,42 @@ class TestGenerarAlertas:
             mes=date.today().month, anio=date.today().year,
             total_ingresos=Decimal("1000000"), total_egresos=Decimal("0"),
             disponible=Decimal("500000"))
-        with patch("agente_financiero.alertas_service.settings.GROQ_API_KEY", "sk-test"):
+
+    def _resultado(self, texto):
+        from ia_gateway.servicios import ResultadoIA
+        return ResultadoIA(texto=texto, modelo=MagicMock(), continuaciones=0, uso=MagicMock())
+
+    def test_con_ia_usa_el_gateway(self, usuario, cat_egreso):
+        self._datos_con_situacion(usuario, cat_egreso)
+        respuesta = self._resultado('[{"tipo": "info", "titulo": "Test", "mensaje": "Test msg", "accion": null}]')
+        with patch("agente_financiero.alertas_service.completar", return_value=respuesta) as mock:
             alertas = generar_alertas(usuario)
         assert len(alertas) >= 1
         assert alertas[0]["tipo"] == "info"
+        assert alertas[0]["titulo"] == "Test"
+        assert mock.call_args.kwargs["tarea"] == "alerta"
+        assert mock.call_args.kwargs["usuario"] == usuario
 
-    @patch("agente_financiero.alertas_service.requests.post")
-    def test_fallback_en_error_api(self, mock_post, usuario):
-        mock_post.side_effect = Exception("API error")
-        with patch("agente_financiero.alertas_service.settings.GROQ_API_KEY", "sk-test"):
+    def test_sin_respuesta_de_ia_usa_fallback(self, usuario, cat_egreso):
+        from ia_gateway.servicios import SinRespuestaIA
+        self._datos_con_situacion(usuario, cat_egreso)
+        with patch("agente_financiero.alertas_service.completar", side_effect=SinRespuestaIA()):
             alertas = generar_alertas(usuario)
-        assert isinstance(alertas, list)
+        assert isinstance(alertas, list) and alertas
+        assert all(a["mensaje"] for a in alertas)
+
+    def test_texto_no_json_usa_fallback(self, usuario, cat_egreso):
+        self._datos_con_situacion(usuario, cat_egreso)
+        with patch("agente_financiero.alertas_service.completar", return_value=self._resultado("no es json")):
+            alertas = generar_alertas(usuario)
+        assert isinstance(alertas, list) and alertas
+
+    def test_json_que_no_es_lista_de_alertas_usa_fallback(self, usuario, cat_egreso):
+        self._datos_con_situacion(usuario, cat_egreso)
+        with patch("agente_financiero.alertas_service.completar", return_value=self._resultado('{"tipo": "info"}')):
+            alertas = generar_alertas(usuario)
+        assert isinstance(alertas, list) and alertas
+        assert all(isinstance(a, dict) for a in alertas)
 
 
 # ── API Chat ──────────────────────────────────────────────────────────────────
@@ -881,63 +891,6 @@ class TestHardeningRedTeamingIA:
                                     content_type="application/json").json()
         assert "org_123" not in json.dumps(data) and "detalle interno" not in json.dumps(data)
 
-    def _respuesta_groq(self, status=200, mensaje=None):
-        r = MagicMock(status_code=status, text="")
-        r.json.return_value = {"choices": [{"message": mensaje or {"role": "assistant", "content": "listo"}}]} if status == 200 \
-            else {"error": {"message": "The model does not exist"}}
-        return r
-
-    def test_modelo_principal_caido_usa_respaldo(self, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        settings.GROQ_MODEL = "modelo/retirado"
-        settings.GROQ_MODEL_RESPALDO = "qwen/qwen3.8-27b"
-        llamadas = []
-
-        def post(url, headers, json, timeout):
-            llamadas.append(json["model"])
-            return self._respuesta_groq(404 if json["model"] == "modelo/retirado" else 200)
-
-        with patch.object(groq_client.requests, "post", side_effect=post):
-            texto = groq_client.preguntar_a_groq([{"role": "user", "content": "hola"}], lambda n, a: "{}")
-        assert texto == "listo"
-        assert llamadas == ["modelo/retirado", "qwen/qwen3.8-27b"]
-
-    def test_ultima_vuelta_sin_tools_siempre_da_texto(self, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        settings.GROQ_MODEL = "openai/gpt-oss-120b"
-        payloads = []
-        pide_tool = {"role": "assistant", "content": None, "tool_calls": [
-            {"id": "t1", "type": "function", "function": {"name": "calcular_capacidad_disponible", "arguments": "{}"}}
-        ]}
-
-        def post(url, headers, json, timeout):
-            payloads.append(json)
-            return self._respuesta_groq(mensaje=pide_tool if "tools" in json else None)
-
-        with patch.object(groq_client.requests, "post", side_effect=post):
-            texto = groq_client.preguntar_a_groq([{"role": "user", "content": "hola"}], lambda n, a: "{}", max_vueltas=3)
-        assert texto == "listo"
-        assert "tools" not in payloads[-1]
-        assert payloads[0]["reasoning_effort"] == "low"
-
-    def test_demasiadas_tools_en_una_vuelta_se_cortan(self, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        ejecutadas = []
-        muchas = {"role": "assistant", "content": None, "tool_calls": [
-            {"id": f"t{i}", "type": "function", "function": {"name": "listar_categorias", "arguments": '{"tipo":"EGRESO"}'}}
-            for i in range(20)
-        ]}
-
-        def post(url, headers, json, timeout):
-            return self._respuesta_groq(mensaje=muchas if "tools" in json else None)
-
-        with patch.object(groq_client.requests, "post", side_effect=post):
-            groq_client.preguntar_a_groq([{"role": "user", "content": "x"}], lambda n, a: ejecutadas.append(n) or "{}", max_vueltas=2)
-        assert len(ejecutadas) == groq_client.MAX_TOOL_CALLS_POR_VUELTA
-
     def test_definiciones_de_tools_son_estrictas(self):
         from agente_financiero.tools_schema import TOOLS
         nombres = [t["function"]["name"] for t in TOOLS]
@@ -949,20 +902,6 @@ class TestHardeningRedTeamingIA:
             assert set(f["parameters"]["required"]) <= set(f["parameters"]["properties"])
         assert "preparar_confirmacion_accion" not in nombres
         assert "listar_categorias" in nombres
-
-    def test_rate_limit_largo_prueba_modelo_de_respaldo(self, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        settings.GROQ_MODEL = "openai/gpt-oss-120b"
-        settings.GROQ_MODEL_RESPALDO = "qwen/qwen3.8-27b"
-        limitada = MagicMock(status_code=429, text="")
-        limitada.json.return_value = {"error": {"message": "Rate limit reached. Please try again in 13.5s."}}
-
-        def post(url, headers, json, timeout):
-            return limitada if json["model"] == "openai/gpt-oss-120b" else self._respuesta_groq()
-
-        with patch.object(groq_client.requests, "post", side_effect=post):
-            assert groq_client.preguntar_a_groq([{"role": "user", "content": "hola"}], lambda n, a: "{}") == "listo"
 
     def test_misma_accion_repetida_no_duplica_tarjeta(self, usuario, cat_egreso):
         e = EjecutorHerramientas(usuario)
@@ -1066,19 +1005,6 @@ class TestHardeningRedTeamingIA:
         # Estimacion conservadora (3,5 caracteres por token): prompt + tools por debajo de 3.000 tokens.
         assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < 3000
 
-    def test_max_tokens_por_defecto_es_acotado(self, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        enviados = []
-
-        def post(url, headers, json, timeout):
-            enviados.append(json["max_tokens"])
-            return self._respuesta_groq()
-
-        with patch.object(groq_client.requests, "post", side_effect=post):
-            groq_client.preguntar_a_groq([{"role": "user", "content": "hola"}], lambda n, a: "{}")
-        assert enviados and max(enviados) <= 1200
-
     # ── Prueba 3: lenguaje ambiguo de un usuario real ─────────────────────────
 
     def test_prompt_incluye_la_fecha_de_hoy(self, usuario):
@@ -1120,17 +1046,6 @@ class TestHardeningRedTeamingIA:
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "voy bien?")[0]["content"]
         assert "TODOS los presupuestos" in sistema
         assert "maximo_diario_libre" in sistema
-
-    def test_qwen_nunca_reserva_mas_salida_que_su_limite(self, settings):
-        from agente_financiero.groq_client import _opciones_modelo
-        assert _opciones_modelo("qwen/qwen3.8-27b", 1200)["max_tokens"] <= 900
-        assert _opciones_modelo("openai/gpt-oss-120b", 1200)["max_tokens"] == 1200
-
-    def test_cadena_de_respaldo_admite_varios_modelos(self, settings):
-        from agente_financiero.groq_client import modelos_configurados
-        settings.GROQ_MODEL = "openai/gpt-oss-120b"
-        settings.GROQ_MODEL_RESPALDO = "openai/gpt-oss-20b, qwen/qwen3.8-27b"
-        assert modelos_configurados() == ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
 
 
 def test_ejecutor_memoriza_resultado_entre_intentos(usuario, cat_egreso):

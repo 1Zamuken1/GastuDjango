@@ -27,7 +27,7 @@
 | Íconos | Lucide (CDN unpkg / local) |
 | Fuentes | Plus Jakarta Sans (display) + DM Sans (cuerpo) |
 | Auth | Sistema nativo de Django con vistas propias |
-| IA / Agente | Groq: `openai/gpt-oss-120b` con respaldos configurables (`GROQ_MODEL`, `GROQ_MODEL_RESPALDO`) |
+| IA / Agente | Gateway de IA (`ia_gateway`) con proveedores Groq, Gemini, Cerebras y OpenRouter; modelos y orden editables en el admin |
 | Driver DB | `psycopg[binary]==3.2.10` (psycopg2-binary incompatible con Python 3.14) |
 | Tiempo real | Django Channels + Daphne; Redis en producción |
 | Python | 3.14 |
@@ -49,7 +49,8 @@ GastuDjango/
 ├── presupuesto/           # Planificación de presupuestos mensuales — 100%
 ├── notificaciones/        # Alertas automáticas y centro de notificaciones — 100%
 ├── dashboard/             # Vista principal, estadísticas y navegación — 100%
-├── agente_financiero/     # Integración con IA (Groq) para análisis y chat — 97%
+├── agente_financiero/     # Agente (chat, alertas) sobre el gateway de IA — 97%
+├── ia_gateway/            # Gateway de IA: proveedores, modelos, cupos y registro de uso
 ├── captura_bancaria/      # Captura de movimientos desde correos bancarios reenviados
 ├── landing/               # Landing page pública — 100%
 ├── panel_admin/           # Dashboard administrativo para gestión de datos — 100%
@@ -574,7 +575,7 @@ CRUD con `ProgramacionViewSet` (expone además `frecuencia_label` y `monto_mensu
 
 ## 15. App agente_financiero — estado actual (97%)
 
-Integración con **Groq Cloud** (`openai/gpt-oss-120b` con modelos de respaldo) para análisis financiero mediante tool calling y alertas personalizadas.
+Agente financiero (chat con tool calling, informes y alertas personalizadas) que usa el gateway de IA (`ia_gateway`); la app ya no habla directo con ningun proveedor.
 
 ### Modelos
 
@@ -596,7 +597,17 @@ Integración con **Groq Cloud** (`openai/gpt-oss-120b` con modelos de respaldo) 
   - `obtener_resumen_periodo(mes, anio)` — agregado del mes
   - `obtener_gastos_por_categoria(anio, mes)` — egresos agrupados
 - **`generar_alertas()`** (`alertas_service.py`) — detecta 6 tipos de situación (balance negativo, presupuesto agotado, metas próximas a vencer, metas casi completas, cuotas pendientes, sin ahorros) y genera alertas con IA + fallback sin IA
-- **`preguntar_a_groq()`** (`groq_client.py`) — tool calling nativo con Groq; modelo principal y respaldos desde settings, temperatura 0.3
+- **Gateway de IA** (`ia_gateway/`) — ver la subseccion siguiente; reemplaza al antiguo `groq_client.py`
+
+### Gateway de IA (`ia_gateway`)
+
+- **Proveedores y modelos:** `Proveedor` (Groq, Gemini, Cerebras, OpenRouter; guarda el nombre de la variable de entorno de la API key, nunca la key) y `ModeloIA` (identificador, modo, orden, activo, retiro). Se editan en el admin de Django. Un proveedor sin key en el entorno se omite.
+- **Servicio:** `completar()` para tareas de una sola respuesta y `conversar_con_tools()` para el chat con herramientas; ambos recorren la cadena de modelos del modo con respaldo ante limites, caidas, credenciales invalidas o modelos retirados, y registran cada intento en `UsoIA`. Si ningun modelo responde lanzan `SinRespuestaIA` y el llamador usa su respaldo sin IA.
+- **Tareas** (`tareas.py`): `chat`, `accion`, `informe` (modo RAZONAMIENTO), `alerta` (RAPIDO, 2 modelos, 15 s) y `captura` (RAPIDO, respuesta JSON). Cada una define tokens, continuaciones, tools, JSON, tiempos y temperatura.
+- **Modos:** RAPIDO y RAZONAMIENTO; el modo del chat lo elige el usuario y el enrutador devuelve los candidatos disponibles (`hay_candidatos`).
+- **Cupos** (`cupos.py`): limites diarios por usuario para chat, razonamiento e informes, mas una reserva para acciones (`IA_CUPO_DIARIO_*`, `IA_RESERVA_ACCIONES` o `ConfiguracionIA`). El staff no consume cupo.
+- **Consumidores:** el chat del agente, `generar_alertas()` (tarea `alerta`) y la lectura de alertas bancarias de `captura_bancaria` (tarea `captura`).
+- **Variables de entorno:** `GROQ_API_KEY`, `GEMINI_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY` (ver `.env.example`).
 
 ### Frecuencia de alertas
 

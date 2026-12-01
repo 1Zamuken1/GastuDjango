@@ -1,19 +1,14 @@
-"""Generación de alertas financieras personalizadas vía Groq (con fallback sin IA)."""
+"""Generación de alertas financieras personalizadas mediante el gateway de IA (con fallback sin IA)."""
 
-import os
 import json
 import logging
 from datetime import date
 
-import requests
-from django.conf import settings
+from ia_gateway.servicios import SinRespuestaIA, completar
 
 from .recolector import RecolectorDatos
 
 logger = logging.getLogger(__name__)
-
-GROQ_MODEL = getattr(settings, "GROQ_MODEL", os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"))
-GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 TIPOS_ALERTA = {
     "critica": {"color": "#ef4444", "icono": "🚨"},
@@ -189,42 +184,24 @@ def generar_alertas(usuario) -> list[dict]:
     if not situaciones:
         return []
  
-    # 3. Construir prompt y llamar a Groq
+    # 3. Construir prompt y llamar al gateway de IA
     mensajes = _construir_prompt_alertas(nombre, situaciones, mes, anio)
- 
-    api_key = getattr(settings, "GROQ_API_KEY", None)
-    if not api_key:
-        logger.warning("[GASTU Alertas] GROQ_API_KEY no configurada, usando alertas sin IA.")
-        return _alertas_fallback(situaciones)
- 
+
     try:
-        response = requests.post(
-            GROQ_API_URL,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": GROQ_MODEL,
-                "messages": mensajes,
-                "max_tokens": 1024,
-                "temperature": 0.5,
-                "stream": False,
-                **({"reasoning_effort": "low"} if GROQ_MODEL.startswith("openai/gpt-oss") else {}),
-            },
-            timeout=20,
-        )
-        response.raise_for_status()
-        contenido = response.json()["choices"][0]["message"]["content"].strip()
- 
+        resultado = completar(tarea="alerta", mensajes=mensajes, usuario=usuario)
+        contenido = resultado.texto.strip()
+
         # Limpiar posibles backticks de markdown
         contenido = contenido.replace("```json", "").replace("```", "").strip()
         alertas_raw = json.loads(contenido)
- 
-    except (requests.RequestException, json.JSONDecodeError, KeyError) as e:
+    except (SinRespuestaIA, json.JSONDecodeError) as e:
         logger.error(f"[GASTU Alertas] Error generando alertas con IA: {e}")
         return _alertas_fallback(situaciones)
- 
+
+    if not isinstance(alertas_raw, list) or not all(isinstance(a, dict) for a in alertas_raw):
+        logger.error("[GASTU Alertas] La IA no devolvio una lista de alertas valida.")
+        return _alertas_fallback(situaciones)
+
     # 4. Combinar con metadatos de estilo
     alertas_finales = []
     for alerta in alertas_raw:
