@@ -1013,8 +1013,8 @@ class TestHardeningRedTeamingIA:
         from agente_financiero.tools_schema import TOOLS
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
         assert "Nunca pidas un id" in sistema
-        # Estimacion conservadora (3,5 caracteres por token): prompt + tools por debajo de 3.000 tokens.
-        assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < 3000
+        # Estimacion conservadora (3,5 caracteres por token): prompt + tools por debajo de 3.500 tokens (las tools de ahorro y plan subieron el tope).
+        assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < 3500
 
     # ── Prueba 3: lenguaje ambiguo de un usuario real ─────────────────────────
 
@@ -1444,3 +1444,217 @@ def test_confirmar_plan_de_una_fila_usa_singular(client_auto, usuario, cats_plan
     e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000)))
     resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
     assert resp.json()["mensaje"] == f"Listo: 1 presupuesto aplicado para {NOMBRES_MES[timezone.localdate().month]}."
+
+
+# ── Aportes y metas de ahorro desde el chat ───────────────────────────────────
+
+@pytest.fixture
+def con_saldo(usuario):
+    cat = Categoria.objects.get_or_create(nombre="Sueldo chat", tipo="INGRESO")[0]
+    return Movimiento.objects.create(
+        usuario=usuario, tipo="INGRESO", categoria=cat, monto=Decimal("5000000"),
+        fecha_registro=timezone.now() - timedelta(days=90),
+    )
+
+
+def _meta_con_cuotas(usuario, categoria, monto="400000", cuotas=4, **extra):
+    from ahorros.services import generar_cuotas
+    hoy = timezone.localdate()
+    meta = AhorroMeta.objects.create(
+        usuario=usuario, categoria=categoria, monto_meta=Decimal(monto), frecuencia="MENSUAL",
+        fecha_meta=hoy + timedelta(days=200), cantidad_cuotas=cuotas, **extra,
+    )
+    generar_cuotas(meta)
+    return meta
+
+
+def test_aporte_normal_monto_por_defecto_cuota(usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_aporte", {"meta": "viaje", "extraordinario": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert e.tarjetas[0]["resumen"] == "Aporte de $100.000 a Viaje (cuota 1 de 4)"
+    accion = AccionPendiente.objects.get(token=e.tarjetas[0]["token"])
+    assert accion.tipo == AccionPendiente.Tipo.REGISTRAR_APORTE
+    cuota = meta.aporteahorro_set.order_by("fecha_limite").first()
+    assert accion.datos == {"meta_id": meta.id, "monto": "100000.00", "extraordinario": False, "aporte_id": cuota.id}
+    assert not AporteAhorro.objects.filter(ahorro=meta, estado_ap="APORTADO").exists()
+
+
+def test_aporte_monto_explicito(usuario, cat_ahorro, con_saldo):
+    _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_aporte", {"meta": "Viaje", "monto": 150000, "extraordinario": False})
+    assert e.tarjetas[0]["resumen"] == "Aporte de $150.000 a Viaje (cuota 1 de 4)"
+
+
+def test_aporte_extraordinario(usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro, descripcion="Cartagena")
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_aporte", {"meta": "Cartagena", "monto": 200000, "extraordinario": True}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert e.tarjetas[0]["resumen"] == "Aporte extraordinario de $200.000 a Viaje · Cartagena"
+    accion = AccionPendiente.objects.get(token=e.tarjetas[0]["token"])
+    assert accion.datos == {"meta_id": meta.id, "monto": "200000.00", "extraordinario": True, "aporte_id": None}
+
+    sin_monto = EjecutorHerramientas(usuario)
+    res = json.loads(sin_monto.ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": True}))
+    assert "monto" in res["error"]
+    assert sin_monto.tarjetas == []
+
+
+def test_aporte_meta_ambigua_devuelve_lista(usuario, cat_ahorro, con_saldo):
+    a = _meta_con_cuotas(usuario, cat_ahorro, descripcion="Playa")
+    b = _meta_con_cuotas(usuario, cat_ahorro, descripcion="Montana")
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": False}))
+    assert {m["id"] for m in res["metas_disponibles"]} == {a.id, b.id}
+    assert "error" in res and e.tarjetas == []
+    inexistente = json.loads(e.ejecutar("preparar_aporte", {"meta": "Casa", "extraordinario": False}))
+    assert len(inexistente["metas_disponibles"]) == 2
+    por_id = EjecutorHerramientas(usuario)
+    res = _datos(por_id.ejecutar("preparar_aporte", {"meta": "Viaje", "meta_id": b.id, "extraordinario": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert "Montana" in por_id.tarjetas[0]["resumen"]
+
+
+def test_aporte_normal_sin_cuota_habilitada(usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    meta.aporteahorro_set.update(fecha_limite=timezone.localdate() + timedelta(days=400))
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": False}))
+    assert res["error"] == "No hay una cuota habilitada hoy para esta meta. Puedes hacer un aporte extraordinario."
+    assert e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_aporte_invalido_no_crea_tarjeta(usuario, cat_ahorro, con_saldo):
+    _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_aporte", {"meta": "Viaje", "monto": 500000, "extraordinario": True}))
+    assert res["error"] == "El aporte supera lo que falta para la meta. Solo necesitas $400.000."
+    assert e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_aporte_abandonada_admitida_y_completada_no(usuario, cat_ahorro, con_saldo):
+    _meta_con_cuotas(usuario, cat_ahorro, estado="ABANDONADO")
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_aporte", {"meta": "Viaje", "monto": 100000, "extraordinario": True}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    otra = Categoria.objects.create(nombre="Casa", tipo="AHORRO")
+    _meta_con_cuotas(usuario, otra, estado="COMPLETADO")
+    res = json.loads(EjecutorHerramientas(usuario).ejecutar("preparar_aporte", {"meta": "Casa", "monto": 1000, "extraordinario": True}))
+    assert "error" in res
+
+
+def test_aporte_rechaza_texto_en_extraordinario(usuario, cat_ahorro, con_saldo):
+    _meta_con_cuotas(usuario, cat_ahorro)
+    res = json.loads(EjecutorHerramientas(usuario).ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": "true"}))
+    assert "Argumentos inválidos" in res["error"]
+
+
+def test_confirmar_aporte_registra(client_auto, usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": False})
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 200
+    assert resp.json()["mensaje"] == "Aporte registrado."
+    meta.refresh_from_db()
+    assert meta.total_acumulado == Decimal("100000")
+    assert meta.estado == "ACTIVO"
+    assert AporteAhorro.objects.filter(ahorro=meta, estado_ap="APORTADO", aporte=Decimal("100000")).count() == 1
+
+
+def test_confirmar_aporte_que_completa_la_meta(client_auto, usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_aporte", {"meta": "Viaje", "monto": 400000, "extraordinario": True})
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.json()["mensaje"] == "Meta completada. Lo lograste."
+    meta.refresh_from_db()
+    assert meta.estado == "COMPLETADO"
+
+
+def test_confirmar_aporte_falla_si_cambio_el_estado(client_auto, usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_aporte", {"meta": "Viaje", "monto": 300000, "extraordinario": True})
+    meta.total_acumulado = Decimal("300000")
+    meta.save(update_fields=["total_acumulado"])
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 400
+    assert AccionPendiente.objects.get(token=e.tarjetas[0]["token"]).estado == AccionPendiente.Estado.FALLIDA
+    assert not AporteAhorro.objects.filter(ahorro=meta, estado_ap="APORTADO").exists()
+
+
+def _args_meta(**extra):
+    return {"categoria": "Viaje", "monto_meta": 600000, "frecuencia": "MENSUAL", **extra}
+
+
+def test_meta_con_fecha(usuario, cat_ahorro):
+    from ahorros.services import calcular_campo_faltante
+    hoy = timezone.localdate()
+    fecha = hoy + timedelta(days=150)
+    _, n = calcular_campo_faltante(fecha, None, "MENSUAL", fecha_base=hoy)
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_meta_ahorro", _args_meta(fecha_meta=fecha.isoformat())))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    cuota = f"{(Decimal(600000) / n):,.0f}".replace(",", ".")
+    assert e.tarjetas[0]["resumen"] == f"Meta Viaje: $600.000 en {n} cuotas mensuales de ~${cuota}, hasta {fecha:%d/%m/%Y}"
+    assert not AhorroMeta.objects.filter(usuario=usuario).exists()
+
+
+def test_meta_con_cuotas(usuario, cat_ahorro):
+    from ahorros.services import calcular_campo_faltante
+    hoy = timezone.localdate()
+    hasta, _ = calcular_campo_faltante(None, 6, "MENSUAL", fecha_base=hoy)
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_meta_ahorro", _args_meta(cantidad_cuotas=6, descripcion="Cartagena"))
+    assert e.tarjetas[0]["resumen"] == f"Meta Viaje: $600.000 en 6 cuotas mensuales de ~$100.000, hasta {hasta:%d/%m/%Y}"
+    accion = AccionPendiente.objects.get(token=e.tarjetas[0]["token"])
+    assert accion.tipo == AccionPendiente.Tipo.CREAR_META_AHORRO
+    assert accion.datos["categoria"] == cat_ahorro.id and accion.datos["cantidad_cuotas"] == 6
+
+
+def test_meta_ambos_o_ninguno_pide_aclarar(usuario, cat_ahorro):
+    fecha = (timezone.localdate() + timedelta(days=150)).isoformat()
+    e = EjecutorHerramientas(usuario)
+    ambos = json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta(fecha_meta=fecha, cantidad_cuotas=5)))
+    ninguno = json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta()))
+    assert "error" in ambos and "error" in ninguno
+    assert e.tarjetas == []
+
+
+def test_meta_fecha_invalida_o_pasada(usuario, cat_ahorro):
+    e = EjecutorHerramientas(usuario)
+    ayer = (timezone.localdate() - timedelta(days=1)).isoformat()
+    assert "futura" in json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta(fecha_meta=ayer)))["error"]
+    assert "error" in json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta(fecha_meta="2027-02-31")))
+    assert e.tarjetas == []
+
+
+def test_meta_categoria_no_ahorro(usuario, cat_ahorro, cat_egreso):
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta(categoria="Comida", cantidad_cuotas=6)))
+    assert "Viaje" in res["categorias_disponibles"] and "Comida" not in res["categorias_disponibles"]
+    assert e.tarjetas == []
+
+
+def test_meta_invalida_en_el_formulario_no_crea_tarjeta(usuario, cat_ahorro):
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar("preparar_meta_ahorro", _args_meta(cantidad_cuotas=1001)))
+    assert "error" in res and e.tarjetas == []
+
+
+def test_confirmar_meta_crea_y_genera_cuotas(client_auto, usuario, cat_ahorro):
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_meta_ahorro", _args_meta(cantidad_cuotas=6, descripcion="Cartagena"))
+    resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
+    assert resp.status_code == 200
+    assert resp.json()["mensaje"] == "Meta creada."
+    meta = AhorroMeta.objects.get(usuario=usuario)
+    assert (meta.categoria, meta.monto_meta, meta.cantidad_cuotas, meta.descripcion) == (cat_ahorro, Decimal("600000"), 6, "Cartagena")
+    assert meta.estado == "SIN_INICIAR"
+    assert meta.aporteahorro_set.count() == 6

@@ -16,6 +16,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from ahorros.models import AhorroMeta
+from ahorros.services import AporteError, MetaError, crear_meta, registrar_aporte
 from categorias.models import Categoria
 from dashboard.services import obtener_disponible
 from movimientos.models import Movimiento
@@ -90,6 +92,8 @@ def confirmar_accion(usuario, token) -> str:
         AccionPendiente.Tipo.ELIMINAR_MOVIMIENTO: _eliminar_movimiento,
         AccionPendiente.Tipo.ELIMINAR_PRESUPUESTO: _eliminar_presupuesto,
         AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS: _aplicar_plan_presupuestos,
+        AccionPendiente.Tipo.REGISTRAR_APORTE: _registrar_aporte,
+        AccionPendiente.Tipo.CREAR_META_AHORRO: _crear_meta_ahorro,
     }
     try:
         with transaction.atomic():
@@ -194,3 +198,32 @@ def _aplicar_plan_presupuestos(usuario, datos) -> str:
     if n == 1:
         return f"Listo: 1 presupuesto aplicado para {mes}."
     return f"Listo: {n} presupuestos aplicados para {mes}."
+
+
+def _registrar_aporte(usuario, datos) -> str:
+    meta = (
+        AhorroMeta.objects.select_for_update().select_related("categoria")
+        .filter(pk=datos["meta_id"], usuario=usuario).first()
+    )
+    if meta is None:
+        raise ErrorAccion("La meta ya no existe.")
+    try:
+        _, completada = registrar_aporte(
+            meta, Decimal(datos["monto"]), datos["extraordinario"], aporte_id=datos.get("aporte_id"),
+        )
+    except AporteError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Meta completada. Lo lograste." if completada else "Aporte registrado."
+
+
+def _crear_meta_ahorro(usuario, datos) -> str:
+    campos = {k: datos.get(k, "") for k in (
+        "categoria", "monto_meta", "frecuencia", "fecha_meta", "cantidad_cuotas", "descripcion",
+    )}
+    if not Categoria.objects.filter(pk=campos["categoria"], tipo="AHORRO", activo=True).exists():
+        raise ErrorAccion("La categoría ya no está disponible.")
+    try:
+        crear_meta(usuario, campos)
+    except MetaError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Meta creada."

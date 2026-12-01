@@ -20,6 +20,9 @@ ANIO_MIN, ANIO_MAX = 2000, 2100
 MONTO_MAX = 9999999999
 MAX_TEXTO_FILA = 80
 MAX_FILAS_PLAN = 20
+MAX_TEXTO_META = 80
+MAX_DESCRIPCION_META = 150
+FRECUENCIAS = ["DIARIA", "SEMANAL", "QUINCENAL", "MENSUAL", "TRIMESTRAL", "SEMESTRAL", "ANUAL"]
 
 _MES = {"type": "integer", "minimum": 1, "maximum": 12}
 _ANIO = {"type": "integer", "minimum": ANIO_MIN, "maximum": ANIO_MAX}
@@ -151,6 +154,30 @@ TOOLS = [
             "anio": _ANIO,
         },
         ["filas"],
+    ),
+    _tool(
+        "preparar_aporte",
+        "Prepara un aporte a una meta de ahorro (confirma el usuario); sin monto usa la cuota.",
+        {
+            "meta": {"type": "string", "maxLength": MAX_TEXTO_META},
+            "monto": _MONTO,
+            "extraordinario": {"type": "boolean"},
+            "meta_id": {"type": "integer", "minimum": 1},
+        },
+        ["meta", "extraordinario"],
+    ),
+    _tool(
+        "preparar_meta_ahorro",
+        "Prepara crear una meta de ahorro (confirma el usuario); fecha_meta o cantidad_cuotas, no ambos.",
+        {
+            "categoria": _CATEGORIA,
+            "monto_meta": _MONTO,
+            "frecuencia": {"type": "string", "enum": FRECUENCIAS},
+            "fecha_meta": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+            "cantidad_cuotas": {"type": "integer", "minimum": 1, "maximum": 1000},
+            "descripcion": {"type": "string", "maxLength": MAX_DESCRIPCION_META},
+        },
+        ["categoria", "monto_meta", "frecuencia"],
     ),
     # ── Archivos ───────────────────────────────────────────────
     _tool(
