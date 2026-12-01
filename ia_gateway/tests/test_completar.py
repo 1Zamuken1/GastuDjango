@@ -25,20 +25,21 @@ def test_devuelve_texto_del_primer_modelo(proveedores_prueba, cache_limpia, adap
     r = completar(tarea="chat", mensajes=MSG)
     assert r.texto == "hola" and r.modelo.identificador == "r1"
     assert r.uso.resultado == UsoIA.Resultado.OK and r.uso.tokens_salida == 2
+    assert r.uso.intentos == []
 
 
 def test_pasa_al_siguiente_si_falla(proveedores_prueba, cache_limpia, adaptador_falso):
     adaptador_falso([LimiteTemporal(1), ok()])
     r = completar(tarea="chat", mensajes=MSG)
     assert r.modelo.identificador == "r2"
-    assert r.uso.intentos[0]["resultado"] == "LimiteTemporal"
+    assert [i["resultado"] for i in r.uso.intentos] == ["LimiteTemporal"]
 
 
 def test_error_inesperado_del_adaptador_pasa_al_siguiente(proveedores_prueba, cache_limpia, adaptador_falso):
     adaptador_falso([AttributeError("payload raro"), ok()])
     r = completar(tarea="chat", mensajes=MSG)
     assert r.modelo.identificador == "r2"
-    assert r.uso.intentos[0]["resultado"] == "ProveedorCaido"
+    assert [i["resultado"] for i in r.uso.intentos] == ["ProveedorCaido"]
 
 
 def test_sin_candidatos_lanza_sin_respuesta(proveedores_prueba, cache_limpia, adaptador_falso):
@@ -54,6 +55,7 @@ def test_continuacion_concatena_textos(proveedores_prueba, cache_limpia, adaptad
     r = completar(tarea="chat", mensajes=MSG)
     assert r.texto == "parte 1 parte 2" and r.continuaciones == 1
     assert r.uso.continuaciones == 1 and r.uso.tokens_salida == 4
+    assert r.uso.intentos == []
 
 
 def test_continuacion_pide_seguir_al_mismo_modelo(proveedores_prueba, cache_limpia, monkeypatch):

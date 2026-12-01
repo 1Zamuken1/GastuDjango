@@ -100,7 +100,6 @@ def completar(*, tarea: str, mensajes: list[dict], usuario=None, modo: str = "RA
                 fallo = True
                 break
 
-            intentos.append({"modelo": modelo.identificador, "resultado": "OK", "ms": _ms(paso)})
             tokens_entrada += respuesta.tokens_entrada
             tokens_salida += respuesta.tokens_salida
             texto += respuesta.texto
