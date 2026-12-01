@@ -1248,3 +1248,37 @@ class TestSelectorModoPagina:
         assert html.count('role="menuitemradio"') == 2
         assert 'data-modo="RAPIDO"' in html
         assert 'data-modo="RAZONAMIENTO"' in html
+
+
+# ── Deduplicacion por contenido y tarjeta con detalle ─────────────────────────
+
+def test_preparar_deduplica_por_datos_no_por_resumen(usuario):
+    e = EjecutorHerramientas(usuario)
+    t = AccionPendiente.Tipo.CREAR_MOVIMIENTO
+    e._preparar(t, {"monto": 1}, "Mismo resumen")
+    e._preparar(t, {"monto": 2}, "Mismo resumen")
+    assert AccionPendiente.objects.filter(usuario=usuario).count() == 2
+    e._preparar(t, {"monto": 2}, "Mismo resumen")
+    e._preparar(t, {"monto": 2}, "Otro resumen")
+    assert AccionPendiente.objects.filter(usuario=usuario).count() == 2
+    assert len(e.tarjetas) == 2
+    assert all(set(c) <= {"tipo", "token", "resumen", "detalle"} for c in e.tarjetas)
+
+
+def test_tarjeta_con_detalle_viaja_en_bloques(client_auto, usuario):
+    detalle = {"titulo": "Presupuestos", "filas": [{"etiqueta": "Comida", "monto": "$ 10.000", "nota": ""}],
+               "omitidas": [{"texto": "Ocio", "motivo": "ya existe"}], "total": "$ 10.000"}
+
+    def conversar(**kw):
+        ejecutor_fn = kw["ejecutar_herramienta_fn"]
+        ejecutor_fn.__self__._preparar(AccionPendiente.Tipo.CREAR_MOVIMIENTO, {"monto": 5}, "Resumen", detalle)
+        return hacer_resultado("listo")
+
+    with patch("agente_financiero.api_views.conversar_con_tools", side_effect=conversar):
+        data = _post(client_auto, "anota algo").json()
+    tarjeta = next(b for b in data["bloques"] if b["tipo"] == "confirmacion")
+    assert tarjeta["detalle"] == detalle
+    historial = client_auto.get("/api/agente/chat/").json()["mensajes"]
+    guardada = next(b for b in historial[-1]["bloques"] if b["tipo"] == "confirmacion")
+    assert guardada["detalle"] == detalle
+    assert AccionPendiente.objects.get(token=tarjeta["token"]).datos["detalle"] == detalle

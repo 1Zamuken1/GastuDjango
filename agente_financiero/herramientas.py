@@ -24,6 +24,7 @@ from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from ahorros.models import AhorroMeta, AporteAhorro
+from categorias.busqueda import resolver_por_nombre
 from categorias.models import Categoria
 from movimientos.models import Movimiento
 from presupuesto.models import Presupuesto
@@ -137,6 +138,8 @@ class EjecutorHerramientas:
         # falla a mitad de la conversacion y otro la repite, no se duplican las acciones.
         self._memo: dict[str, str] = {}
         self._memo_tarjetas: dict[str, list] = {}
+        # Clave de contenido (tipo + datos) -> token de la tarjeta ya preparada.
+        self._claves_preparadas: dict[str, str] = {}
 
     def reiniciar_tarjetas(self) -> None:
         """Vacia las tarjetas al reintentar con otro modelo; la memoria de resultados se conserva."""
@@ -402,11 +405,13 @@ class EjecutorHerramientas:
             return {"error": "Ya preparé varias acciones en esta respuesta. Pide al usuario que confirme esas primero."}
         return None
 
-    def _preparar(self, tipo, datos, resumen) -> dict:
-        """Crea la accion pendiente, salvo que esta respuesta ya tenga una identica
-        (pasa si el modelo repite la llamada o si la conversacion se reintenta con
-        el modelo de respaldo)."""
-        repetida = next((t for t in self.tarjetas if t["tipo"] == "confirmacion" and t["resumen"] == resumen[:255]), None)
+    def _preparar(self, tipo, datos, resumen, detalle=None) -> dict:
+        """Crea la accion pendiente, salvo que esta respuesta ya tenga una con el mismo
+        contenido (pasa si el modelo repite la llamada o si la conversacion se reintenta
+        con el modelo de respaldo). `detalle` es la tabla opcional que pinta la tarjeta."""
+        clave = str(tipo) + json.dumps(datos, sort_keys=True, default=str)
+        token_previo = self._claves_preparadas.get(clave)
+        repetida = next((t for t in self.tarjetas if t["tipo"] == "confirmacion" and t["token"] == token_previo), None)
         if repetida:
             return self._respuesta_confirmacion(repetida["resumen"])
         if not any(t["tipo"] == "confirmacion" for t in self.tarjetas):
@@ -414,7 +419,10 @@ class EjecutorHerramientas:
             # anteriores: si el usuario corrige ("mejor que sean 25"), la tarjeta vieja
             # no puede quedar confirmable al lado de la nueva y duplicar el gasto.
             acciones.reemplazar_pendientes(self.usuario)
-        return self._agregar_confirmacion(acciones.preparar_accion(self.usuario, tipo, datos, resumen))
+        datos_guardados = {**datos, "detalle": detalle} if detalle else datos
+        accion = acciones.preparar_accion(self.usuario, tipo, datos_guardados, resumen)
+        self._claves_preparadas[clave] = accion.token
+        return self._agregar_confirmacion(accion, detalle)
 
     @staticmethod
     def _respuesta_confirmacion(resumen) -> dict:
@@ -424,18 +432,18 @@ class EjecutorHerramientas:
             "instruccion": "Aún no se guardó nada. Dile al usuario que revise la tarjeta y pulse Confirmar o Cancelar.",
         }
 
-    def _agregar_confirmacion(self, accion) -> dict:
-        self.tarjetas.append({"tipo": "confirmacion", "token": accion.token, "resumen": accion.resumen})
+    def _agregar_confirmacion(self, accion, detalle=None) -> dict:
+        tarjeta = {"tipo": "confirmacion", "token": accion.token, "resumen": accion.resumen}
+        if detalle:
+            tarjeta["detalle"] = detalle
+        self.tarjetas.append(tarjeta)
         return self._respuesta_confirmacion(accion.resumen)
 
     def _resolver_categoria(self, nombre, tipo):
         disponibles = self._categorias_disponibles(tipo)
-        exacta = disponibles.filter(nombre__iexact=nombre).first()
-        if exacta:
-            return exacta, None
-        parecidas = list(disponibles.filter(nombre__icontains=nombre)[:2])
-        if len(parecidas) == 1:
-            return parecidas[0], None
+        encontrada = resolver_por_nombre(disponibles, nombre)
+        if encontrada:
+            return encontrada, None
         opciones = [limpiar_texto(c.nombre, 60) for c in disponibles]
         return None, {"error": f"No encontré la categoría '{limpiar_texto(nombre, 60)}' de tipo {tipo}. Pregunta al usuario cuál de estas usar.", "categorias_disponibles": opciones}
 
