@@ -11,11 +11,12 @@ Sistema de gestión financiera personal desarrollado como proyecto formativo en 
 | Backend | Django 5.2 |
 | Base de datos | SQLite (desarrollo) / PostgreSQL 16 en Docker (producción) |
 | ORM | Django ORM nativo |
-| Frontend | Django Templates + Tailwind CDN + Lucide Icons |
+| Frontend | Django Templates + Tailwind CSS 4 (`django-tailwind`) + ApexCharts + Lucide |
 | Fuentes | Plus Jakarta Sans (display) + DM Sans (cuerpo) |
 | Auth | Email + Contraseña (vistas propias) / Google OAuth via `django-allauth` |
-| Exportación | openpyxl (Excel) + reportlab (PDF) + csv stdlib |
+| Exportación | openpyxl (Excel) + xhtml2pdf / reportlab (PDF) + csv stdlib |
 | IA / Agente | Groq (`openai/gpt-oss-120b` con modelos de respaldo) |
+| Tiempo real | Django Channels + Daphne (Redis en producción) |
 | Python | 3.14 |
 | Entorno | Windows, venv en GastuDjango/venv/ |
 
@@ -57,26 +58,17 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 SECRET_KEY=cambia-esto-por-una-clave-segura
 DEBUG=True
 
-# Cambiar a False para usar Supabase
+# Cambiar a False para usar PostgreSQL
 USE_SQLITE=True
 
 # Solo necesario cuando USE_SQLITE=False
-# DATABASE_URL=postgresql://postgres.<proyecto>:<PASSWORD>@aws-1-sa-east-1.pooler.supabase.com:6543/postgres
+# DATABASE_URL=postgresql://<usuario>:<PASSWORD>@localhost:5432/gastu_db
 GROQ_API_KEY=
 ```
 
-### IMPORTANTE: Reset de Base de Datos y Migraciones (01 Abril)
-
-Para instalar los últimos cambios relacionados al login por email e importación CSV, **todos los desarrolladores** deben limpiar sus bases de datos locales y carpetas de migraciones antes de ejecutar los próximos comandos. 
-
-Si tienes archivos residuales, elimínalos:
-1. Elimina tu archivo `db.sqlite3` actual.
-2. Elimina todos los archivos `.py` dentro de las carpetas `migrations/` de todas las aplicaciones (excepto los archivos `__init__.py`).
-
-### 5. Aplicar nuevas migraciones
+### 5. Aplicar migraciones
 
 ```bash
-python manage.py makemigrations
 python manage.py migrate
 ```
 
@@ -92,10 +84,10 @@ python manage.py createsuperuser
 ### 7. Cargar categorías iniciales
 
 ```bash
-python manage.py loaddata categorias.json
+python manage.py loaddata categorias_iniciales
 ```
 
-Carga categorías de prueba base en el sistema limpio. También es posible cargar categorías masivamente mediante la nueva interfaz de **Importar CSV** utilizando el panel de administrador.
+Carga las categorías base (`categorias/fixtures/categorias_iniciales.json`). Para la carga masiva, subir `categorias/fixtures/categorias_carga_masiva.csv` desde **Importar CSV** en el panel de administración (columnas `nombre,tipo,descripcion,activo`; las categorías que ya existen se omiten).
 
 ### 8. Ejecutar el servidor
 
@@ -109,17 +101,17 @@ python manage.py runserver
 
 ## Notas para Desarrolladores
 
-### Tailwind CSS (Admin Panel)
-El proyecto utiliza [Tailwind CSS](https://tailwindcss.com/) a través del paquete `django-tailwind` para estilizar el panel de administración.
+### Tailwind CSS
+El proyecto utiliza [Tailwind CSS](https://tailwindcss.com/) a través del paquete `django-tailwind` (app `theme`) en toda la aplicación, la landing y el panel de administración. No se usa el CDN.
 Hemos incluido el archivo CSS ya compilado (`theme/static/css/dist/styles.css`) en el repositorio para que no tengas que instalar Node.js ni compilar el CSS si solo vas a trabajar en el backend o en el frontend público de GastuApp.
 
-**Si necesitas modificar los estilos del panel de administración (clases de Tailwind):**
+**Si necesitas modificar estilos (clases de Tailwind):**
 Deberás regenerar el CSS. Para ello, asegúrate de tener [Node.js](https://nodejs.org/) instalado y ejecuta:
 ```bash
 python manage.py tailwind install
 python manage.py tailwind start
 ```
-Esto iniciará un proceso en segundo plano que vigilará tus cambios en los templates del admin y actualizará el archivo `styles.css`.
+Esto iniciará un proceso en segundo plano que vigilará tus cambios en los templates y actualizará el archivo `styles.css`.
 
 ---
 
@@ -140,17 +132,22 @@ Para usar PostgreSQL: cambiar `USE_SQLITE=False` en `.env` y asegurarse de que `
 
 ```
 GastuDjango/
-├── gastu_django/       # Configuración central (settings, urls, wsgi)
-├── usuarios/           # Modelo Usuario personalizado, login, register
-├── movimientos/        # Modelo Movimiento — CRUD completo + exportación
-├── categorias/         # Modelo Categoria — CRUD completo (solo Admin)
-├── notificaciones/     # Alertas automáticas por signals
-├── dashboard/          # ResumenMensual — vista principal post-login
-├── presupuesto/        # Presupuestos — otro integrante del equipo
-├── ahorros/            # Pendiente — otro integrante del equipo
-├── planificacion/      # Pendiente — otro integrante del equipo
-├── agente/             # Pendiente — integración Gemini Flash
+├── gastu_django/       # Configuración central (settings, urls, asgi)
+├── usuarios/           # Usuario personalizado, login, registro, perfil
+├── movimientos/        # Ingresos y egresos: CRUD, exportación y API para el agente
+├── categorias/         # Categorías compartidas (gestión solo para staff)
+├── dashboard/          # ResumenMensual y vista principal post-login
+├── ahorros/            # Metas de ahorro y aportes
+├── presupuesto/        # Presupuestos por categoría
+├── programaciones/     # Movimientos recurrentes y programados
+├── notificaciones/     # Alertas automáticas en tiempo real (WebSockets)
+├── agente_financiero/  # Agente GASTU con Groq (chat y alertas)
+├── captura_bancaria/   # Captura de movimientos desde correos bancarios
+├── historial/          # Auditoría de acciones (30 días)
+├── panel_admin/        # Panel de administración propio
 ├── landing/            # Landing page pública
+├── theme/              # Tailwind CSS (django-tailwind)
+├── deploy/             # Guía de Oracle Cloud, nginx y systemd
 └── templates/
     └── base_app.html   # Layout global (todas las vistas app)
 ```
@@ -186,8 +183,8 @@ Formatos disponibles: **CSV**, **Excel (.xlsx)**, **PDF**
 ## Notas
 
 - `venv/`, `.env` y `db.sqlite3` no se suben al repositorio.
-- Tailwind se carga vía CDN — no requiere Node.js.
-- `openpyxl` y `reportlab` son necesarios para la exportación de reportes.
+- El CSS de Tailwind ya compilado está en el repo: solo se necesita Node.js para modificar estilos.
+- `openpyxl`, `xhtml2pdf` y `reportlab` son necesarios para la exportación de reportes.
 - Producción: máquina virtual de Oracle Cloud con Docker Compose (PostgreSQL, Redis, Daphne y Nginx). Pasos de instalación y de despliegue en [deploy/GUIA_MIGRACION_ORACLE_CLOUD.md](deploy/GUIA_MIGRACION_ORACLE_CLOUD.md).
 - La captura automática de movimientos bancarios se enciende con `CAPTURA_HABILITADA=True`; en producción está apagada hasta montar el servidor de correo.
 

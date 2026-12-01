@@ -146,7 +146,7 @@ else:
 # BASE DE DATOS
 #
 # MODO ACTIVO: SQLite local (USE_SQLITE=True en .env)
-# Para volver a Supabase: cambiar USE_SQLITE=False en .env
+# Para usar PostgreSQL: cambiar USE_SQLITE=False en .env
 # ──────────────────────────────────────────────────────────────
 
 # ── SQLite — desarrollo local (activo) ───────────────────────
