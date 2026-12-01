@@ -16,8 +16,6 @@ if not SECRET_KEY:
         from django.core.exceptions import ImproperlyConfigured
         raise ImproperlyConfigured("SECRET_KEY no configurada en las variables de entorno.")
 
-GROQ_API_KEY = os.getenv('GROQ_API_KEY')
-
 # ── Hosts y Seguridad ─────────────────────────────────────────
 _allowed_hosts_env = os.getenv('ALLOWED_HOSTS')
 if _allowed_hosts_env:
