@@ -1,7 +1,13 @@
-from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Presupuesto
+from .services import (
+    ReglaPresupuestoError,
+    validar_categoria_egreso,
+    validar_fecha_fin_no_pasada,
+    validar_limite,
+    validar_presupuesto,
+)
 
 
 class PresupuestoSerializer(serializers.ModelSerializer):
@@ -19,13 +25,17 @@ class PresupuestoSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def validate_limite(self, value):
-        if value <= 0:
-            raise serializers.ValidationError("El límite debe ser mayor a 0.")
+        try:
+            validar_limite(value)
+        except ReglaPresupuestoError as exc:
+            raise serializers.ValidationError(str(exc))
         return value
 
     def validate_categoria(self, value):
-        if value.tipo != 'EGRESO':
-            raise serializers.ValidationError("Los presupuestos solo aplican a categorías de egreso.")
+        try:
+            validar_categoria_egreso(value)
+        except ReglaPresupuestoError as exc:
+            raise serializers.ValidationError(str(exc))
         return value
 
     def validate_fecha_fin(self, value):
@@ -34,37 +44,29 @@ class PresupuestoSerializer(serializers.ModelSerializer):
         Al editar solo se valida si la fecha cambia, para poder ajustar el
         límite de un presupuesto que termina hoy o que ya cerró.
         """
-        if self.instance and value == self.instance.fecha_fin:
-            return value
-        if value < timezone.localdate():
-            raise serializers.ValidationError("La fecha final no puede ser anterior a hoy.")
+        original = self.instance.fecha_fin if self.instance else None
+        try:
+            validar_fecha_fin_no_pasada(value, original)
+        except ReglaPresupuestoError as exc:
+            raise serializers.ValidationError(str(exc))
         return value
 
     def validate(self, data):
         usuario = self.context['request'].user
-        categoria = data.get('categoria') or (self.instance.categoria if self.instance else None)
-        is_activo = data.get('is_activo', self.instance.is_activo if self.instance else None)
-        fecha_inicio = data.get('fecha_inicio') or (self.instance.fecha_inicio if self.instance else None)
-        fecha_fin = data.get('fecha_fin') or (self.instance.fecha_fin if self.instance else None)
+        instancia = self.instance
+        categoria = data.get('categoria') or (instancia.categoria if instancia else None)
+        limite = data.get('limite') if 'limite' in data else (instancia.limite if instancia else None)
+        is_activo = data.get('is_activo', instancia.is_activo if instancia else None)
+        fecha_inicio = data.get('fecha_inicio') or (instancia.fecha_inicio if instancia else None)
+        fecha_fin = data.get('fecha_fin') or (instancia.fecha_fin if instancia else None)
 
-        if is_activo is True:
-            queryset = Presupuesto.objects.filter(
-                usuario=usuario, categoria=categoria, is_activo=True
+        try:
+            validar_presupuesto(
+                usuario, categoria, limite, fecha_inicio, fecha_fin,
+                is_activo=is_activo,
+                excluir_id=instancia.id if instancia else None,
+                fecha_fin_original=instancia.fecha_fin if instancia else None,
             )
-            if self.instance:
-                queryset = queryset.exclude(id=self.instance.id)
-            if queryset.exists():
-                raise serializers.ValidationError(
-                    "Ya existe un presupuesto activo para esta categoría."
-                )
-            if fecha_fin and fecha_fin < timezone.localdate():
-                raise serializers.ValidationError(
-                    "Este presupuesto ya terminó. Usa Renovar para crear el del siguiente período."
-                )
-
-        if fecha_inicio and fecha_fin and fecha_fin <= fecha_inicio:
-            raise serializers.ValidationError(
-                "La fecha de fin debe ser posterior a la fecha de inicio."
-            )
-
+        except ReglaPresupuestoError as exc:
+            raise serializers.ValidationError(str(exc))
         return data

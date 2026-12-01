@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from dateutil.relativedelta import relativedelta
 
+from django.db import transaction
 from django.db.models import OuterRef, Subquery, Sum, Value, DecimalField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -219,3 +220,84 @@ def estado_presupuesto_por_categoria(usuario):
             "nivel": "excedido" if porcentaje >= 100 else ("alerta" if porcentaje >= 80 else "ok"),
         })
     return resultado
+
+
+class ReglaPresupuestoError(Exception):
+    """Un presupuesto incumple una regla de negocio; el mensaje es apto para el usuario."""
+
+
+def validar_limite(limite):
+    """El límite debe ser positivo."""
+    if limite <= 0:
+        raise ReglaPresupuestoError("El límite debe ser mayor a 0.")
+
+
+def validar_categoria_egreso(categoria):
+    """Los presupuestos solo aplican a categorías de egreso."""
+    if categoria.tipo != 'EGRESO':
+        raise ReglaPresupuestoError("Los presupuestos solo aplican a categorías de egreso.")
+
+
+def validar_fecha_fin_no_pasada(fecha_fin, fecha_fin_original=None, hoy=None):
+    """La fecha fin no puede quedar en el pasado, salvo que no haya cambiado respecto a la original."""
+    if fecha_fin_original is not None and fecha_fin == fecha_fin_original:
+        return
+    if fecha_fin < (hoy or timezone.localdate()):
+        raise ReglaPresupuestoError("La fecha final no puede ser anterior a hoy.")
+
+
+def validar_presupuesto(usuario, categoria, limite, fecha_inicio, fecha_fin, *,
+                        is_activo=True, excluir_id=None, fecha_fin_original=None, hoy=None):
+    """Valida las reglas de un presupuesto o lanza ReglaPresupuestoError.
+
+    Las usan la API web y el agente. ``excluir_id`` evita contar al propio
+    presupuesto como "otro activo" y ``fecha_fin_original`` permite editar un
+    presupuesto cuya fecha fin ya pasó sin cambiarla. Un presupuesto inactivo
+    no se compara contra los activos ni exige vigencia.
+    """
+    hoy = hoy or timezone.localdate()
+    if limite is not None:
+        validar_limite(limite)
+    if categoria is not None:
+        validar_categoria_egreso(categoria)
+    if fecha_fin is not None:
+        validar_fecha_fin_no_pasada(fecha_fin, fecha_fin_original, hoy)
+
+    if is_activo is True:
+        otros = Presupuesto.objects.filter(usuario=usuario, categoria=categoria, is_activo=True)
+        if excluir_id is not None:
+            otros = otros.exclude(pk=excluir_id)
+        if otros.exists():
+            raise ReglaPresupuestoError("Ya existe un presupuesto activo para esta categoría.")
+        if fecha_fin and fecha_fin < hoy:
+            raise ReglaPresupuestoError(
+                "Este presupuesto ya terminó. Usa Renovar para crear el del siguiente período."
+            )
+
+    if fecha_inicio and fecha_fin and fecha_fin <= fecha_inicio:
+        raise ReglaPresupuestoError("La fecha de fin debe ser posterior a la fecha de inicio.")
+
+
+def renovar_presupuesto_a_periodo(presupuesto, inicio, fin, limite, descripcion=""):
+    """Crea un presupuesto activo en el período exacto indicado y deja inactivo el original.
+
+    Valida el nuevo antes de tocar el original; si falla, lanza
+    ReglaPresupuestoError y no cambia nada.
+    """
+    with transaction.atomic():
+        validar_presupuesto(
+            presupuesto.usuario, presupuesto.categoria, limite, inicio, fin,
+            is_activo=True, excluir_id=presupuesto.pk,
+        )
+        if presupuesto.is_activo:
+            presupuesto.is_activo = False
+            presupuesto.save(update_fields=['is_activo'])
+        return Presupuesto.objects.create(
+            usuario=presupuesto.usuario,
+            categoria=presupuesto.categoria,
+            limite=limite,
+            fecha_inicio=inicio,
+            fecha_fin=fin,
+            descripcion=descripcion,
+            is_activo=True,
+        )
