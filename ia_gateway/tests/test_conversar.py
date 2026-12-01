@@ -111,3 +111,23 @@ def test_sin_callback_de_informe_nunca_cambia(proveedores_prueba, cache_limpia, 
     falso = adaptador_falso([pide("generar_reporte_descarga"), ok()])
     conversar(tools_de_informe=frozenset({"generar_reporte_descarga"}))
     assert falso.llamadas[1]["max_tokens"] == 1200
+
+
+def test_tool_call_no_dict_no_escapa(proveedores_prueba, cache_limpia, adaptador_falso):
+    rara = RespuestaLLM(texto="", tokens_entrada=1, tokens_salida=1, tool_calls=["basura", None])
+    falso = adaptador_falso([rara, ok("listo")])
+    r, llamadas = conversar()
+    assert r.texto == "listo" and llamadas == []
+    herramientas = [m for m in falso.llamadas[1]["mensajes"] if m["role"] == "tool"]
+    assert len(herramientas) == 2 and all("error" in json.loads(m["content"]) for m in herramientas)
+
+
+def test_detalle_del_proveedor_se_loguea_sin_la_key(proveedores_prueba, cache_limpia, adaptador_falso, caplog):
+    import logging
+    from ia_gateway.adaptadores.base import SolicitudInvalida
+    adaptador_falso([SolicitudInvalida("HTTP 400: esquema de tool invalido"), ok("listo")])
+    with caplog.at_level(logging.WARNING, logger="ia_gateway.servicios"):
+        conversar()
+    texto = caplog.text
+    assert "prueba-a/r1" in texto and "SolicitudInvalida" in texto and "esquema de tool invalido" in texto
+    assert "clave-a" not in texto

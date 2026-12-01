@@ -1,6 +1,5 @@
 """Adaptador para proveedores con API compatible con OpenAI (Groq, OpenRouter, etc.)."""
 
-import logging
 import re
 
 import requests
@@ -13,8 +12,6 @@ from .base import (
     RespuestaLLM,
     SolicitudInvalida,
 )
-
-logger = logging.getLogger(__name__)
 
 ESPERA_POR_DEFECTO_S = 30.0
 
@@ -77,8 +74,18 @@ class AdaptadorOpenAICompatible:
             raise LimiteTemporal(espera_s=espera, detalle=texto)
         if status in (401, 403):
             raise CredencialInvalida(texto)
-        if status in (404, 410):
+        if status == 413:
+            raise LimiteTemporal(espera_s=60, detalle=texto)
+        if status == 422:
+            raise SolicitudInvalida(texto)
+        if status == 410:
             raise ModeloRetirado(texto)
+        if status == 404:
+            if "model" in minusculas and (
+                "decommission" in minusculas or "not found" in minusculas or "does not exist" in minusculas
+            ):
+                raise ModeloRetirado(texto)
+            raise SolicitudInvalida(texto)
         if status == 400:
             if "model" in minusculas and ("decommission" in minusculas or "not found" in minusculas):
                 raise ModeloRetirado(texto)

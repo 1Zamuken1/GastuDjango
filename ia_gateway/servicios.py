@@ -96,6 +96,10 @@ class _Ejecucion:
             else:
                 logger.exception("Error inesperado del adaptador con el modelo %s", modelo.identificador)
                 error = ProveedorCaido("Error inesperado del adaptador")
+            logger.warning(
+                "[IA] %s/%s fallo: %s: %s",
+                candidato.proveedor.slug, modelo.identificador, type(error).__name__, error,
+            )
             registrar_fallo(candidato, error)
             self.intentos.append({"modelo": modelo.identificador, "resultado": type(error).__name__, "ms": _ms(paso)})
             return None
@@ -257,6 +261,12 @@ def conversar_con_tools(
 
                 trabajo.append(_mensaje_asistente(respuesta))
                 for i, tool_call in enumerate(respuesta.tool_calls):
+                    if not isinstance(tool_call, dict):
+                        trabajo.append({
+                            "role": "tool", "tool_call_id": "",
+                            "content": json.dumps({"error": "La llamada a la herramienta no es válida."}),
+                        })
+                        continue
                     nombre = (tool_call.get("function") or {}).get("name", "")
                     if i >= MAX_TOOL_CALLS_POR_VUELTA:
                         resultado = json.dumps({"error": "Demasiadas herramientas en una sola vuelta; usa menos."})

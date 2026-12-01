@@ -12,7 +12,6 @@ from .adaptadores.base import (
     LimiteTemporal,
     ModeloRetirado,
     ProveedorCaido,
-    SolicitudInvalida,
 )
 from .models import ModeloIA, Proveedor
 
@@ -21,7 +20,6 @@ logger = logging.getLogger(__name__)
 ENFRIAMIENTO_MINIMO_LIMITE_S = 30
 ENFRIAMIENTO_PROVEEDOR_CAIDO_S = 120
 ENFRIAMIENTO_CREDENCIAL_S = 3600
-ENFRIAMIENTO_SOLICITUD_S = 300
 
 
 @dataclass
@@ -114,5 +112,4 @@ def registrar_fallo(candidato: Candidato, error: ErrorProveedor) -> None:
     elif isinstance(error, ModeloRetirado):
         candidato.modelo.retirado_en = timezone.now()
         candidato.modelo.save(update_fields=["retirado_en"])
-    elif isinstance(error, SolicitudInvalida):
-        _enfriar(_clave_modelo(candidato.modelo.id), ENFRIAMIENTO_SOLICITUD_S)
+    # SolicitudInvalida no enfria: solo afecta a la peticion actual, que ya pasa al siguiente modelo.

@@ -79,13 +79,12 @@ def test_credencial_invalida_enfria_proveedor_3600s(proveedores_prueba, cache_li
     assert ttl == 3600
 
 
-def test_solicitud_invalida_enfria_modelo_300s(proveedores_prueba, cache_limpia):
+def test_solicitud_invalida_no_enfria(proveedores_prueba, cache_limpia):
     candidato = cadena("RAPIDO")[0]
     with mock.patch("ia_gateway.enrutador.cache.set") as set_mock:
         registrar_fallo(candidato, SolicitudInvalida("x"))
-    clave, _, ttl = set_mock.call_args.args
-    assert clave == f"ia:enfriado:modelo:{candidato.modelo.id}"
-    assert ttl == 300
+    set_mock.assert_not_called()
+    assert ids(cadena("RAPIDO")) == ["r1", "r2"]
 
 
 def test_modelo_retirado_no_se_vuelve_a_intentar(proveedores_prueba):

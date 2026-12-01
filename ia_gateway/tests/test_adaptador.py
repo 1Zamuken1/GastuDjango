@@ -90,6 +90,10 @@ def test_sin_tools_ni_json_no_se_envian(post):
 @pytest.mark.parametrize("status,cuerpo,error", [
     (429, {"error": {"message": "Please try again in 7.5s"}}, LimiteTemporal),
     (404, {"error": {"message": "model not found"}}, ModeloRetirado),
+    (404, {"error": {"message": "The model `x` does not exist"}}, ModeloRetirado),
+    (404, {"error": {"message": "No endpoints found for x"}}, SolicitudInvalida),
+    (413, {"error": {"message": "Request too large for model, tokens per minute"}}, LimiteTemporal),
+    (422, {"error": {"message": "unprocessable"}}, SolicitudInvalida),
     (400, {"error": {"message": "The model x has been decommissioned"}}, ModeloRetirado),
     (400, {"error": {"message": "model not found"}}, ModeloRetirado),
     (503, {}, ProveedorCaido),
@@ -140,3 +144,10 @@ def test_obtener_adaptador():
     assert isinstance(obtener_adaptador("openai_compatible"), AdaptadorOpenAICompatible)
     with pytest.raises(ValueError):
         obtener_adaptador("otro")
+
+
+def test_413_es_limite_temporal_de_60s(post):
+    post.return_value = _respuesta(413, {"error": {"message": "Request too large"}})
+    with pytest.raises(LimiteTemporal) as info:
+        _llamar()
+    assert info.value.espera_s == 60
