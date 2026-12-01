@@ -82,6 +82,9 @@ REDIS_URL=redis://redis:6379/0
 
 # API Keys y Correos
 GROQ_API_KEY=gsk_...
+GEMINI_API_KEY=...
+CEREBRAS_API_KEY=...
+OPENROUTER_API_KEY=...
 EMAIL_HOST_USER=soporte.gastuapp@gmail.com
 EMAIL_HOST_PASSWORD=...
 GOOGLE_OAUTH_CLIENT_ID=...
@@ -135,6 +138,20 @@ Si asocias un dominio (ej. `app.midominio.com` o uno gratuito de DuckDNS):
 - **Hacer backup de la base de datos:**
   ```bash
   docker compose exec db pg_dump -U gastu_user gastu_db > backup_$(date +%Y%m%d).sql
+  ```
+
+---
+
+## 5.1 Proveedores de IA y limpieza diaria
+
+- Las keys de IA solo viven en el `.env` (`GROQ_API_KEY`, `GEMINI_API_KEY`,
+  `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`); la base de datos guarda unicamente el
+  nombre de la variable. Un proveedor sin key configurada se omite solo.
+- Probar las keys: `docker compose exec web python manage.py probar_proveedores_ia`
+- Registro de uso de IA: programar una vez al dia con cron en el host
+  (borra lo anterior a 90 dias; `--dias` cambia el plazo):
+  ```bash
+  0 3 * * * cd ~/GastuDjango && docker compose exec -T web python manage.py purgar_uso_ia
   ```
 
 ---

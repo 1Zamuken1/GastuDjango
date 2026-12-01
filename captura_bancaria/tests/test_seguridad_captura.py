@@ -50,7 +50,7 @@ def test_correo_falso_con_html_no_guarda_marcado(buzon):
 
 def test_ia_sin_dkim_respeta_cupo_diario(buzon, settings, monkeypatch):
     settings.CAPTURA_USAR_IA = True
-    settings.GROQ_API_KEY = 'gsk_prueba'
+    monkeypatch.setattr(ia, 'hay_candidatos', lambda modo, **req: True)
     settings.CAPTURA_IA_MAX_SIN_DKIM = 2
     cache.clear()
     llamadas = []
@@ -59,7 +59,7 @@ def test_ia_sin_dkim_respeta_cupo_diario(buzon, settings, monkeypatch):
         llamadas.append(texto)
         return {'es_movimiento': False}
 
-    monkeypatch.setattr(ia, '_llamar_groq', falso)
+    monkeypatch.setattr(ia, '_llamar_ia', falso)
     for i in range(5):
         # Texto que ningun parser de reglas entiende: cae en la IA del parser generico.
         raw = _correo('alertas@davivienda.com', f'Davivienda aviso numero {i} sin formato conocido', f'm{i}@x')

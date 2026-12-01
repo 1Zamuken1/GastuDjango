@@ -133,8 +133,47 @@ class EjecutorHerramientas:
         self.usuario = usuario
         self.hoy = timezone.localdate()
         self.tarjetas = []
+        # Resultado y tarjetas de cada llamada (herramienta + argumentos): si un modelo
+        # falla a mitad de la conversacion y otro la repite, no se duplican las acciones.
+        self._memo: dict[str, str] = {}
+        self._memo_tarjetas: dict[str, list] = {}
+
+    def reiniciar_tarjetas(self) -> None:
+        """Vacia las tarjetas al reintentar con otro modelo; la memoria de resultados se conserva."""
+        self.tarjetas = []
+
+    def tarjetas_preparadas(self) -> list:
+        """Todas las tarjetas memorizadas (sin repetir) cuya accion sigue pendiente.
+
+        Sirve cuando la cadena de modelos falla despues de reiniciar `tarjetas`: las
+        acciones ya existen en la base y el usuario debe poder verlas.
+        """
+        vistas = []
+        for grupo in self._memo_tarjetas.values():
+            for tarjeta in grupo:
+                if tarjeta not in vistas:
+                    vistas.append(tarjeta)
+        tokens = [t["token"] for t in vistas if t.get("tipo") == "confirmacion"]
+        vigentes = set(
+            AccionPendiente.objects.filter(
+                usuario=self.usuario, token__in=tokens, estado=AccionPendiente.Estado.PENDIENTE,
+            ).values_list("token", flat=True)
+        )
+        return [t for t in vistas if t.get("tipo") != "confirmacion" or t["token"] in vigentes]
 
     def ejecutar(self, nombre: str, argumentos) -> str:
+        """Ejecuta la herramienta; una llamada repetida con los mismos argumentos devuelve lo memorizado."""
+        clave = nombre + json.dumps(argumentos, sort_keys=True, default=str)
+        if clave in self._memo:
+            self.tarjetas.extend(t for t in self._memo_tarjetas[clave] if t not in self.tarjetas)
+            return self._memo[clave]
+        antes = len(self.tarjetas)
+        resultado = self._ejecutar_sin_memo(nombre, argumentos)
+        self._memo[clave] = resultado
+        self._memo_tarjetas[clave] = list(self.tarjetas[antes:])
+        return resultado
+
+    def _ejecutar_sin_memo(self, nombre: str, argumentos) -> str:
         handlers = {
             'obtener_movimientos': self._obtener_movimientos,
             'obtener_resumen_periodo': self._obtener_resumen_periodo,

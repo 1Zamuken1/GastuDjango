@@ -19,6 +19,7 @@ class MensajeChat(models.Model):
     bloques = models.JSONField(null=True, blank=True)
     animo = models.CharField(max_length=20, null=True, blank=True)
     procedencia = models.CharField(max_length=100, null=True, blank=True)
+    modelo_respuesta = models.CharField(max_length=120, blank=True, default='')
     creado_en = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

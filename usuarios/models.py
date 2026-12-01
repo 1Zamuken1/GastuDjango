@@ -119,5 +119,11 @@ class Preferencias(models.Model):
     alerta_aporte_proximo = models.BooleanField(default=True)
     alerta_aporte_dias_anticipacion = models.IntegerField(default=3)
 
+    modo_ia = models.CharField(
+        max_length=15,
+        choices=[('RAPIDO', 'Rápido'), ('RAZONAMIENTO', 'Razonamiento')],
+        default='RAPIDO',
+    )
+
     def __str__(self):
         return f'Preferencias de {self.usuario.email}'
