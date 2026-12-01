@@ -874,16 +874,12 @@ class TestHardeningRedTeamingIA:
         bloque = [b for b in historial[-1]["bloques"] if b["tipo"] == "confirmacion"][0]
         assert bloque["estado"] == "PENDIENTE"
 
-    def test_error_del_proveedor_no_se_muestra_al_usuario(self, client_auto, settings):
-        from agente_financiero import groq_client
-        settings.GROQ_API_KEY = "gsk_prueba"
-        respuesta = MagicMock(status_code=400, text="detalle interno del proveedor")
-        respuesta.json.return_value = {"error": {"message": "detalle interno del proveedor: org_123"}}
-        with patch.object(groq_client.requests, "post", return_value=respuesta):
+    def test_error_del_proveedor_no_se_muestra_al_usuario(self, client_auto):
+        with patch("agente_financiero.api_views.conversar_con_tools",
+                   side_effect=SinRespuestaIA("detalle interno del proveedor: org_123")):
             data = client_auto.post("/api/agente/chat/", data=json.dumps({"mensaje": "hola"}),
                                     content_type="application/json").json()
-        assert data["ok"] is False
-        assert "org_123" not in data["error"] and "proveedor" not in data["error"]
+        assert "org_123" not in json.dumps(data) and "detalle interno" not in json.dumps(data)
 
     def _respuesta_groq(self, status=200, mensaje=None):
         r = MagicMock(status_code=status, text="")
@@ -1247,3 +1243,43 @@ class TestChatGateway:
         assert detectar_tarea("Hazme un ANÁLISIS") == "informe"
         assert detectar_tarea("resumen del año") == "informe"
         assert detectar_tarea("cuanto gaste hoy") == "chat"
+
+    def test_informe_se_cobra_una_sola_vez(self, client_auto, usuario):
+        from ia_gateway.cupos import restante
+
+        def conversar(**kw):
+            if kw["al_pasar_a_informe"]:
+                kw["al_pasar_a_informe"]()
+            return hacer_resultado()
+
+        antes = restante(usuario)["informes"]
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=conversar):
+            _post(client_auto, "hazme un informe del mes")
+        assert restante(usuario)["informes"] == antes - 1
+
+    def test_cambio_de_chat_a_informe_cobra_una_vez(self, client_auto, usuario):
+        from ia_gateway.cupos import restante
+
+        def conversar(**kw):
+            assert kw["al_pasar_a_informe"]() is True
+            return hacer_resultado()
+
+        antes = restante(usuario)["informes"]
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=conversar):
+            _post(client_auto, "cuanto gaste hoy")
+        assert restante(usuario)["informes"] == antes - 1
+
+    def test_sin_respuesta_en_pregunta_no_financiera_responde_200(self, client_auto, usuario):
+        from agente_financiero.api_views import MSG_SIN_ASISTENTE
+        assert MSG_SIN_ASISTENTE == (
+            "No pude conectar con el asistente en este momento. Puedes intentarlo de nuevo en unos minutos "
+            "o registrar movimientos desde Ingresos y Egresos."
+        )
+        with patch("agente_financiero.api_views.conversar_con_tools", side_effect=SinRespuestaIA("x")):
+            r = _post(client_auto, "cuentame un chiste")
+        data = r.json()
+        assert r.status_code == 200 and data["ok"] is True
+        assert data["respuesta"] == MSG_SIN_ASISTENTE
+        assert data["bloques"][0] == {"tipo": "texto", "texto": MSG_SIN_ASISTENTE}
+        assert MensajeChat.objects.filter(usuario=usuario, rol="user").count() == 1
+        assert MensajeChat.objects.filter(usuario=usuario, rol="bot").count() == 1

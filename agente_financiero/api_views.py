@@ -39,7 +39,10 @@ MAX_HISTORIAL_CONTEXTO = 4
 MAX_HISTORIAL_RESPUESTA = 50
 MAX_LARGO_MENSAJE = 1000
 MODOS_VALIDOS = (ModeloIA.Modo.RAPIDO, ModeloIA.Modo.RAZONAMIENTO)
-MSG_SIN_ASISTENTE = "El asistente no está disponible en este momento. Intenta de nuevo en unos minutos."
+MSG_SIN_ASISTENTE = (
+    "No pude conectar con el asistente en este momento. Puedes intentarlo de nuevo en unos minutos "
+    "o registrar movimientos desde Ingresos y Egresos."
+)
 
 
 RE_ECO_INTERNO = re.compile(r"^\s*\[?\s*acciones de esta (respuesta|conversaci[oó]n)\b.*$", re.IGNORECASE | re.MULTILINE)
@@ -169,7 +172,8 @@ class ChatView(View):
                 modo=decision.modo_efectivo,
                 al_iniciar_intento=ejecutor.reiniciar_tarjetas,
                 tools_de_informe=TOOLS_DE_INFORME,
-                al_pasar_a_informe=lambda: cobrar_informe(request.user),
+                # Si la tarea ya es informe, el cupo se cobro arriba: no se cobra de nuevo al llamar la tool.
+                al_pasar_a_informe=(lambda: cobrar_informe(request.user)) if tarea != "informe" else None,
             )
             respuesta = limpiar_eco_interno(resultado.texto)
             if not respuesta and ejecutor.tarjetas:
@@ -207,6 +211,18 @@ class ChatView(View):
 
             # Respaldo determinista si la consulta es sobre presupuestos o movimientos.
             bloques_fb, animo_fb, proc_fb = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=None)
+            if sin_respuesta:
+                # Nunca se muestra solo "no disponible": el texto fijo va junto al respaldo, si lo hay.
+                bloques = [{"tipo": "texto", "texto": MSG_SIN_ASISTENTE}] + list(bloques_fb or [])
+                animo = animo_fb or "normal"
+                MensajeChat.objects.create(
+                    usuario=request.user, rol="bot", contenido=MSG_SIN_ASISTENTE,
+                    bloques=bloques, animo=animo, procedencia=proc_fb,
+                )
+                return JsonResponse({
+                    "ok": True, "respuesta": MSG_SIN_ASISTENTE,
+                    "bloques": bloques, "animo": animo, "procedencia": proc_fb,
+                })
             if bloques_fb:
                 txt_resp = bloques_fb[0]["texto"]
                 MensajeChat.objects.create(
@@ -219,8 +235,6 @@ class ChatView(View):
                 })
 
             msg_usuario.delete()
-            if sin_respuesta:
-                return JsonResponse({"ok": False, "error": MSG_SIN_ASISTENTE}, status=503)
             return JsonResponse({"ok": False, "error": "Error al conectar con el asistente."}, status=500)
 
     def _responder_sin_cupo(self, usuario, pregunta):
