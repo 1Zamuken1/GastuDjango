@@ -25,3 +25,17 @@ def test_hay_modelos_activos_en_ambos_modos():
 
 def test_configuracion_es_singleton():
     assert ConfiguracionIA.actual().pk == ConfiguracionIA.actual().pk == 1
+
+
+@pytest.mark.parametrize("nombre", ["SECRET_KEY", "DATABASE_URL", "groq_api_key", "_API_KEY"])
+def test_variable_api_key_rechaza_nombres_ajenos(db, nombre):
+    from django.core.exceptions import ValidationError
+    prov = Proveedor(nombre="X", slug="x", url_base="https://x.test/v1", variable_api_key=nombre)
+    with pytest.raises(ValidationError) as exc:
+        prov.full_clean()
+    assert "variable_api_key" in exc.value.message_dict
+
+
+def test_variable_api_key_acepta_nombre_valido(db):
+    prov = Proveedor(nombre="X", slug="x", url_base="https://x.test/v1", variable_api_key="GROQ_API_KEY")
+    prov.full_clean()

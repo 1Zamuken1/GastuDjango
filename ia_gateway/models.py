@@ -1,6 +1,7 @@
 import os
 
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 
 from movimientos.models import ModeloBase
@@ -13,7 +14,13 @@ class Proveedor(ModeloBase):
     slug = models.SlugField(max_length=40, unique=True)
     tipo_adaptador = models.CharField(max_length=40, default='openai_compatible')
     url_base = models.URLField(max_length=200)
-    variable_api_key = models.CharField(max_length=60)
+    variable_api_key = models.CharField(
+        max_length=60,
+        validators=[RegexValidator(
+            r'^[A-Z][A-Z0-9_]*_API_KEY$',
+            'Debe ser un nombre de variable en mayusculas que termine en _API_KEY.',
+        )],
+    )
 
     class Meta:
         verbose_name = 'proveedor'

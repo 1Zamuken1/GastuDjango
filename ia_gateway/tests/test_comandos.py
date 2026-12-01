@@ -4,7 +4,7 @@ from datetime import timedelta
 from io import StringIO
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.utils import timezone
 
 from ia_gateway import servicios
@@ -75,3 +75,10 @@ def test_probar_tools(proveedores_prueba, monkeypatch, respuesta, esperado, codi
         call_command("probar_proveedores_ia", "--tools", stdout=salida)
     assert esperado in salida.getvalue()
     assert "clave-a" not in salida.getvalue()
+
+
+def test_purgar_rechaza_dias_menor_a_1(db):
+    _uso()
+    with pytest.raises(CommandError, match="--dias"):
+        call_command("purgar_uso_ia", "--dias=0", stderr=StringIO())
+    assert UsoIA.objects.count() == 1
