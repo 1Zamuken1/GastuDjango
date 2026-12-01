@@ -1135,3 +1135,25 @@ class TestHardeningRedTeamingIA:
         settings.GROQ_MODEL = "openai/gpt-oss-120b"
         settings.GROQ_MODEL_RESPALDO = "openai/gpt-oss-20b, qwen/qwen3.8-27b"
         assert modelos_configurados() == ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+
+
+def test_ejecutor_memoriza_resultado_entre_intentos(usuario, cat_egreso):
+    e = EjecutorHerramientas(usuario)
+    args = {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 20000}
+    primero = e.ejecutar("crear_movimiento", args)
+    segundo = e.ejecutar("crear_movimiento", dict(args))
+    assert primero == segundo and len(e._memo) == 1
+    assert AccionPendiente.objects.filter(usuario=usuario).count() == 1
+    assert len(e.tarjetas) == 1
+
+
+def test_reiniciar_tarjetas_conserva_memo(usuario, cat_egreso):
+    e = EjecutorHerramientas(usuario)
+    args = {"tipo": "EGRESO", "categoria": cat_egreso.nombre, "monto": 20000}
+    e.ejecutar("crear_movimiento", args)
+    token = e.tarjetas[0]["token"]
+    e.reiniciar_tarjetas()
+    assert e.tarjetas == [] and len(e._memo) == 1
+    e.ejecutar("crear_movimiento", args)
+    assert [t["token"] for t in e.tarjetas] == [token]
+    assert AccionPendiente.objects.filter(usuario=usuario).count() == 1

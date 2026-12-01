@@ -49,7 +49,10 @@ class AdaptadorFalso:
         self.llamadas = []
 
     def completar(self, *, modelo, max_tokens, **kwargs):
-        self.llamadas.append({"modelo": modelo, "max_tokens": max_tokens})
+        registro = {"modelo": modelo, "max_tokens": max_tokens, **kwargs}
+        if "mensajes" in registro:
+            registro["mensajes"] = list(registro["mensajes"])
+        self.llamadas.append(registro)
         item = self.respuestas.pop(0)
         if isinstance(item, Exception):
             raise item

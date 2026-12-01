@@ -133,8 +133,28 @@ class EjecutorHerramientas:
         self.usuario = usuario
         self.hoy = timezone.localdate()
         self.tarjetas = []
+        # Resultado y tarjetas de cada llamada (herramienta + argumentos): si un modelo
+        # falla a mitad de la conversacion y otro la repite, no se duplican las acciones.
+        self._memo: dict[str, str] = {}
+        self._memo_tarjetas: dict[str, list] = {}
+
+    def reiniciar_tarjetas(self) -> None:
+        """Vacia las tarjetas al reintentar con otro modelo; la memoria de resultados se conserva."""
+        self.tarjetas = []
 
     def ejecutar(self, nombre: str, argumentos) -> str:
+        """Ejecuta la herramienta; una llamada repetida con los mismos argumentos devuelve lo memorizado."""
+        clave = nombre + json.dumps(argumentos, sort_keys=True, default=str)
+        if clave in self._memo:
+            self.tarjetas.extend(t for t in self._memo_tarjetas[clave] if t not in self.tarjetas)
+            return self._memo[clave]
+        antes = len(self.tarjetas)
+        resultado = self._ejecutar_sin_memo(nombre, argumentos)
+        self._memo[clave] = resultado
+        self._memo_tarjetas[clave] = list(self.tarjetas[antes:])
+        return resultado
+
+    def _ejecutar_sin_memo(self, nombre: str, argumentos) -> str:
         handlers = {
             'obtener_movimientos': self._obtener_movimientos,
             'obtener_resumen_periodo': self._obtener_resumen_periodo,
