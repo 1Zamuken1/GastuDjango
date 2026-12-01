@@ -6,7 +6,10 @@ from django.utils import timezone
 
 from categorias.models import Categoria
 from programaciones.models import Programacion
-from programaciones.services import EstadoProgramacionError, cambiar_estado, puede_reanudar
+from programaciones.services import (
+    EstadoProgramacionError, cambiar_estado, primera_ocurrencia_desde, puede_reanudar,
+)
+from programaciones.serializers import ProgramacionSerializer
 from usuarios.models import Usuario
 
 
@@ -34,9 +37,11 @@ def _crear(usuario, categoria, **extra):
 
 def test_pausar(usuario, categoria):
     prog = _crear(usuario, categoria)
+    proxima = prog.proxima_ejecucion
     cambiar_estado(prog, False)
     prog.refresh_from_db()
     assert prog.activo is False
+    assert prog.proxima_ejecucion == proxima
 
 
 def test_reanudar_recalcula_proxima(usuario, categoria):
@@ -45,7 +50,8 @@ def test_reanudar_recalcula_proxima(usuario, categoria):
     cambiar_estado(prog, True)
     prog.refresh_from_db()
     assert prog.activo is True
-    assert prog.proxima_ejecucion >= hoy
+    esperado = primera_ocurrencia_desde(prog.fecha_inicio, 'MENSUAL', hoy)
+    assert prog.proxima_ejecucion == esperado
 
 
 def test_reanudar_vencida_falla(usuario, categoria):
@@ -68,3 +74,31 @@ def test_mismo_estado_falla(usuario, categoria):
     pausada = _crear(usuario, categoria, activo=False)
     with pytest.raises(EstadoProgramacionError, match='ya está pausada'):
         cambiar_estado(pausada, False)
+
+
+def _pausada_sin_proxima(usuario, categoria):
+    hoy = timezone.localdate()
+    return _crear(
+        usuario, categoria, activo=False, proxima_ejecucion=None,
+        fecha_fin=hoy + timedelta(days=365),
+    )
+
+
+def test_reanudar_con_proxima_none_la_recalcula(usuario, categoria):
+    hoy = timezone.localdate()
+    prog = _pausada_sin_proxima(usuario, categoria)
+    cambiar_estado(prog, True)
+    prog.refresh_from_db()
+    assert prog.activo is True
+    assert prog.proxima_ejecucion == primera_ocurrencia_desde(prog.fecha_inicio, 'MENSUAL', hoy)
+
+
+def test_patch_activo_con_proxima_none_la_recalcula(usuario, categoria):
+    hoy = timezone.localdate()
+    prog = _pausada_sin_proxima(usuario, categoria)
+    ser = ProgramacionSerializer(prog, data={'activo': True}, partial=True)
+    assert ser.is_valid(), ser.errors
+    ser.save()
+    prog.refresh_from_db()
+    assert prog.activo is True
+    assert prog.proxima_ejecucion == primera_ocurrencia_desde(prog.fecha_inicio, 'MENSUAL', hoy)
