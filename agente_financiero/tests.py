@@ -1198,3 +1198,16 @@ class TestChatGateway:
         assert data["bloques"][0] == {"tipo": "texto", "texto": MSG_SIN_ASISTENTE}
         assert MensajeChat.objects.filter(usuario=usuario, rol="user").count() == 1
         assert MensajeChat.objects.filter(usuario=usuario, rol="bot").count() == 1
+
+
+class TestSelectorModoPagina:
+    @pytest.mark.django_db
+    def test_pagina_incluye_selector_de_modo(self, client_auto):
+        r = client_auto.get("/agente_financiero/")
+        assert r.status_code == 200
+        html = r.content.decode()
+        assert 'id="selector-modo-ia"' in html
+        assert 'aria-haspopup="menu"' in html
+        assert html.count('role="menuitemradio"') == 2
+        assert 'data-modo="RAPIDO"' in html
+        assert 'data-modo="RAZONAMIENTO"' in html

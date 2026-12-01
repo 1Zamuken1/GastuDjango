@@ -128,6 +128,22 @@
           maxlength="1000"
           aria-label="Escribe tu mensaje para Gastu"
         ></textarea>
+        <div class="agente-modo" id="selector-modo-ia">
+          <button type="button" class="agente-modo__btn" id="modoBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="modoMenu" aria-label="Modo de respuesta">
+            <span class="agente-modo__actual" id="modoActual">Rápido</span>
+            <i data-lucide="chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="agente-modo__menu" id="modoMenu" role="menu" aria-label="Modo de respuesta" hidden>
+            <button type="button" class="agente-modo__op" role="menuitemradio" aria-checked="true" data-modo="RAPIDO">
+              <span class="agente-modo__etiqueta">Rápido</span>
+              <span class="agente-modo__detalle"></span>
+            </button>
+            <button type="button" class="agente-modo__op" role="menuitemradio" aria-checked="false" data-modo="RAZONAMIENTO">
+              <span class="agente-modo__etiqueta">Razonamiento</span>
+              <span class="agente-modo__detalle"></span>
+            </button>
+          </div>
+        </div>
         <button type="submit" class="agente-btn-enviar" id="agenteBtnEnviar" disabled aria-label="Enviar pregunta">
           <i data-lucide="send"></i>
         </button>
