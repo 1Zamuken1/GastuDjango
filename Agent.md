@@ -2,7 +2,7 @@
 
 > Documento de referencia para agentes IA y colaboradores.
 > Mantener actualizado al final de cada sesión de trabajo significativa.
-> Última actualización: 2026-06-03
+> Última actualización: 2026-12-01
 
 ---
 
@@ -11,8 +11,8 @@
 **GastuApp** es un sistema de gestión financiera personal desarrollado como proyecto formativo en SENA (ficha 3065834-1). Originalmente construido en Spring Boot, fue migrado a Django 5.2. Sirve como portafolio profesional del equipo y como proyecto real con usuarios finales.
 
 **Repositorio:** https://github.com/1Zamuken1/GastuDjango.git  
-**Deadline de entrega del equipo:** 26 de abril de 2026  
-**Objetivo inmediato:** completar la plataforma y obtener práctica profesional.
+**Público objetivo:** estudiantes de secundaria y educación superior; también personas naturales y pequeños negocios.  
+**Producción:** VM de Oracle Cloud con Docker Compose (ver `deploy/GUIA_MIGRACION_ORACLE_CLOUD.md`).
 
 ---
 
@@ -21,14 +21,15 @@
 | Capa | Tecnología |
 |---|---|
 | Backend | Django 5.2 |
-| Base de datos | PostgreSQL vía Supabase o SQLite local (conmutables) |
+| Base de datos | SQLite local o PostgreSQL 16 (conmutables). Producción: PostgreSQL en Docker en Oracle Cloud |
 | ORM | Django ORM nativo |
 | Frontend | Django Templates + django-tailwind (Tailwind CSS 4.0) + ApexCharts + Lucide |
 | Íconos | Lucide (CDN unpkg / local) |
 | Fuentes | Plus Jakarta Sans (display) + DM Sans (cuerpo) |
 | Auth | Sistema nativo de Django con vistas propias |
-| IA / Agente | Gemini Flash (Google AI Studio, free tier) — Groq como fallback |
+| IA / Agente | Groq: `openai/gpt-oss-120b` con respaldos configurables (`GROQ_MODEL`, `GROQ_MODEL_RESPALDO`) |
 | Driver DB | `psycopg[binary]==3.2.10` (psycopg2-binary incompatible con Python 3.14) |
+| Tiempo real | Django Channels + Daphne; Redis en producción |
 | Python | 3.14 |
 | Entorno | Windows, venv en `GastuDjango/venv/` |
 | Alertas JS | SweetAlert2 vía `static/js/gastu_alerts.js` (`window.GastuAlerts`) — disponible en TODAS las páginas (base_app.html y base_admin.html) |
@@ -39,20 +40,22 @@
 
 ```
 GastuDjango/
-├── gastu_django/          # Configuración central (settings, urls, wsgi)
-├── usuarios/              # Modelo Usuario personalizado, login, register, perfil — 95%
-├── movimientos/           # Modelo Movimiento — CRUD completo — 100%
+├── gastu_django/          # Configuración central (settings, urls, asgi)
+├── usuarios/              # Modelo Usuario personalizado, login, register, perfil — 100%
+├── movimientos/           # Modelo Movimiento — CRUD completo — 95%
 ├── categorias/            # Modelo Categoria — CRUD completo — 100%
 ├── ahorros/               # Metas de ahorro y aportes — 100%
 ├── programaciones/        # Movimientos recurrentes y programados — 100%
 ├── presupuesto/           # Planificación de presupuestos mensuales — 100%
-├── notificaciones/        # Alertas automáticas y centro de notificaciones — 80%
+├── notificaciones/        # Alertas automáticas y centro de notificaciones — 100%
 ├── dashboard/             # Vista principal, estadísticas y navegación — 100%
-├── agente_financiero/     # Integración con IA (Gemini/Groq) para análisis y chat — 97%
+├── agente_financiero/     # Integración con IA (Groq) para análisis y chat — 97%
+├── captura_bancaria/      # Captura de movimientos desde correos bancarios reenviados
 ├── landing/               # Landing page pública — 100%
-├── panel_admin/           # Dashboard administrativo para gestión de datos — 90%
+├── panel_admin/           # Dashboard administrativo para gestión de datos — 100%
 ├── historial/             # Sistema de auditoría y log de acciones — 100%
 ├── theme/                 # Aplicación de Tailwind CSS (configuración y assets)
+├── deploy/                # Guía de Oracle Cloud, nginx, systemd y create_superuser.py
 └── templates/             # Layouts globales y plantillas compartidas
 ```
 
@@ -69,7 +72,7 @@ LOGIN_URL           = '/login/'
 
 # ── SQLite vs PostgreSQL ──────────────────────────────────────
 # MODO ACTIVO: SQLite local (USE_SQLITE=True en .env)
-# Para volver a Supabase: cambiar USE_SQLITE=False en .env
+# Para usar PostgreSQL: cambiar USE_SQLITE=False en .env
 # ──────────────────────────────────────────────────────────────
 
 if os.getenv('USE_SQLITE', 'False') == 'True':
@@ -87,7 +90,7 @@ else:
             conn_health_checks=True,
         )
     }
-    # Requerido para Transaction pooler de Supabase
+    # Desactiva prepared statements (heredado de la etapa con pooler)
     DATABASES['default']['OPTIONS'] = {'prepare_threshold': None}
 ```
 
@@ -96,10 +99,10 @@ else:
 ```env
 SECRET_KEY=django-insecure-cambia-esto
 DEBUG=True
-DATABASE_URL=postgresql://postgres.hazefwuhlqytkhafdcux:[PASSWORD]@aws-1-sa-east-1.pooler.supabase.com:6543/postgres
+DATABASE_URL=postgresql://<usuario>:<PASSWORD>@localhost:5432/gastu_db
 ```
 
-**Importante:** usar puerto `6543` (Transaction pooler), NO el 5432 (Session pooler). El `DATABASE_URL` debe empezar con `postgresql://`, no `postgres://`.
+**Importante:** el `DATABASE_URL` debe empezar con `postgresql://`, no `postgres://`. En producción (Docker Compose) el host es el servicio `db` y el puerto 5432 solo escucha dentro de la VM. Supabase ya no se usa.
 
 ### gastu_django/urls.py (estado actual)
 
@@ -129,6 +132,7 @@ urlpatterns = [
 
     path('notificaciones/', include('notificaciones.urls', namespace='notificaciones')),
     path('historial/', include('historial.urls', namespace='historial')),
+    path('captura/', include('captura_bancaria.urls', namespace='captura_bancaria')),
     path('auth/', include('allauth.urls')),
     path('__reload__/', include('django_browser_reload.urls')),
 ]
@@ -143,7 +147,7 @@ urlpatterns = [
 - Templates: `usuarios/templates/usuarios/login.html` y `register.html`
 - Post-login siempre redirige a `dashboard:home`
 - `register.html` tiene barra de seguridad de contraseña con 4 criterios (longitud, mayúscula, número, especial), toggle de visibilidad, e indicador de coincidencia
-- Rate limiting en login: **pendiente** (requiere `django-ratelimit`)
+- Rate limiting con `django-ratelimit` en login y registro (por IP)
 
 ---
 
@@ -250,7 +254,7 @@ Los breakpoints están en `dashboard/static/dashboard/css/dashboard.css` y en `b
 
 ---
 
-## 7. App dashboard — estado actual (90%)
+## 7. App dashboard — estado actual (100%)
 
 ### Modelo: `ResumenMensual`
 
@@ -449,7 +453,7 @@ Permite crear metas de ahorro, generar cuotas segun la frecuencia elegida y regi
 
 ---
 
-## 12. App usuarios — estado actual (95%)
+## 12. App usuarios — estado actual (100%)
 
 ### Modelo
 
@@ -466,9 +470,7 @@ Campos: `username`, `email`, `telefono`, `password1`, `password2`.
 - `register.html` con barra de seguridad de contraseña (4 criterios: longitud, mayúscula, número, especial), toggle de visibilidad, indicador de coincidencia de contraseñas.
 - Vista de Perfil (`/perfil/`) completa: edición de datos personales, cambio de contraseña, panel de preferencias de notificaciones y eliminación de cuenta.
 
-### Pendiente (el 5% restante)
-
-- Rate limiting en login (`django-ratelimit`).
+- Rate limiting en login y registro con `django-ratelimit`.
 
 ---
 
@@ -572,7 +574,7 @@ CRUD con `ProgramacionViewSet` (expone además `frecuencia_label` y `monto_mensu
 
 ## 15. App agente_financiero — estado actual (97%)
 
-Integración con **Groq Cloud** (`llama-3.3-70b-versatile`) para análisis financiero mediante tool calling y alertas personalizadas.
+Integración con **Groq Cloud** (`openai/gpt-oss-120b` con modelos de respaldo) para análisis financiero mediante tool calling y alertas personalizadas.
 
 ### Modelos
 
@@ -594,7 +596,7 @@ Integración con **Groq Cloud** (`llama-3.3-70b-versatile`) para análisis finan
   - `obtener_resumen_periodo(mes, anio)` — agregado del mes
   - `obtener_gastos_por_categoria(anio, mes)` — egresos agrupados
 - **`generar_alertas()`** (`alertas_service.py`) — detecta 6 tipos de situación (balance negativo, presupuesto agotado, metas próximas a vencer, metas casi completas, cuotas pendientes, sin ahorros) y genera alertas con IA + fallback sin IA
-- **`preguntar_a_groq()`** (`groq_client.py`) — tool calling nativo con Groq, modelo `llama-3.3-70b-versatile`, temperatura 0.4
+- **`preguntar_a_groq()`** (`groq_client.py`) — tool calling nativo con Groq; modelo principal y respaldos desde settings, temperatura 0.3
 
 ### Frecuencia de alertas
 
@@ -630,7 +632,7 @@ App `panel_admin` con `namespace='panel_admin'`. Template principal: `panel_admi
 App `landing` con `namespace='landing'`. Template principal: `landing/templates/landing/home.html`.
 
 - Extiende su propio `landing/base.html` (distinto de `base_app.html`)
-- Construida con GSAP + ScrollTrigger, Tailwind CDN, Lucide, Plus Jakarta Sans
+- Construida con GSAP + ScrollTrigger, Tailwind compilado (`css/dist/styles.css`), Lucide, Plus Jakarta Sans
 - Tema claro con blobs decorativos, animaciones de scroll
 - CTA "Ya tengo cuenta" apunta a `{% url 'login' %}`
 - Fix aplicado: `body { overflow-x: hidden }` para evitar scroll horizontal por los blobs
@@ -657,8 +659,7 @@ Todos los modelos nuevos deben heredar de `ModeloBase`. `ahorros/models.py`, `pr
 
 | Archivo | Bug | Estado |
 |---|---|---|
-| `notificaciones/services.py` | Código duplicado y comentado al final del archivo | Limpieza pendiente |
-| `usuarios/views.py` | Rate limiting en login no implementado | Pendiente |
+| `panel_admin/services.py` | La importación CSV no asigna `icono` (las categorías quedan con `tag`) | Pendiente |
 | `movimientos/views_api.py` | Decidir approach de seguridad para el Agente (CSRF vs Token) | En discusión |
 
 ---
@@ -673,7 +674,8 @@ venv\Scripts\activate          # Windows
 pip install -r requirements.txt
 # Solicitar .env al equipo (nunca está en el repo)
 python manage.py migrate
-python manage.py loaddata movimientos/fixtures/categorias.json
+python manage.py loaddata categorias_iniciales
+# Carga masiva opcional: subir categorias/fixtures/categorias_carga_masiva.csv en Importar CSV del panel
 python manage.py runserver
 ```
 
@@ -793,13 +795,13 @@ pytest --cov=.
 ### Convenciones de pruebas
 - Los tests deben ser exhaustivos pero concisos
 - Cada método de prueba debe probar un único concepto
-- Utilizar nomes descriptivos para los tests que indiquen claramente qué se está probando
+- Utilizar nombres descriptivos para los tests que indiquen claramente qué se está probando
 - Los tests deben ser independientes y no depender del estado de otros tests
 - Utilizar el método `setUp()` para crear objetos comunes necesarios para múltiples tests
 
 ---
 
-## 24. WebSockets y Notificaciones en Tiempo Real
+## 26. WebSockets y Notificaciones en Tiempo Real
 
 El sistema cuenta con un canal de WebSockets bidireccional gestionado por **Django Channels** y servido mediante **Daphne**. Se utiliza principalmente para "empujar" (push) notificaciones al navegador del usuario sin requerir recargas (polling).
 
@@ -819,13 +821,7 @@ El sistema soporta dos modos de funcionamiento que se autoconfiguran en `setting
 - **Ventaja:** No requiere instalar programas externos (como Redis) en Windows.
 - **Limitación:** Solo funciona correctamente dentro del mismo proceso de Python.
 
-**2. Producción / Render (RedisChannelLayer)**
+**2. Producción (RedisChannelLayer)**
 - Activo automáticamente si existe la variable de entorno `REDIS_URL`.
 - En producción, con múltiples workers o servidores, el `InMemoryChannelLayer` pierde los mensajes porque no se comparten la memoria.
-- **Pasos para desplegar en Render:**
-  1. Crear un nuevo servicio **Redis** (plan Free) en la misma región que el Web Service de GastuApp.
-  2. Copiar la **Internal URL** provista por Render (ej. `redis://red-...`).
-  3. En el Web Service de GastuApp, ir a la sección **Environment** y agregar:
-     - `Key`: `REDIS_URL`
-     - `Value`: [La Internal URL copiada]
-  4. Redesplegar. Django Channels detectará la variable y utilizará Redis como backend de mensajería asíncrona.
+- En la VM de Oracle, Redis corre como el servicio `redis` de `docker-compose.yml`. El `.env` del servidor define `REDIS_URL` apuntando a ese servicio y Django Channels lo detecta automáticamente.
