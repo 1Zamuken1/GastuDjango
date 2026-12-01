@@ -52,10 +52,11 @@ class ListadoCategoriasTestCase(CategoriasSetupMixin, TestCase):
         self.assertTemplateUsed(response, 'panel_admin/categorias.html')
 
     def test_listado_muestra_categorias_activas(self):
-        """El listado contiene las categorías activas registradas."""
+        """El listado (todas sus páginas) contiene las categorías activas registradas."""
         response = self.client.get(reverse('panel_admin:categorias'))
-        self.assertContains(response, 'SalarioTest')
-        self.assertContains(response, 'AlquilerTest')
+        nombres = {c.nombre for c in response.context['page_obj'].paginator.object_list}
+        self.assertIn('SalarioTest', nombres)
+        self.assertIn('AlquilerTest', nombres)
 
     def test_listado_filtro_por_tipo(self):
         """Filtrar por tipo INGRESO devuelve solo ingresos."""
