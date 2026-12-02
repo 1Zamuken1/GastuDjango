@@ -221,7 +221,7 @@
         <div class="categoria-card__header">
           <div class="categoria-card__icon"><i data-lucide="${P.esc(p.categoria_icono || 'target')}"></i></div>
           <div class="categoria-card__titulo">
-            <p class="categoria-card__nombre">${P.esc(p.categoria_nombre)}</p>
+            <p class="categoria-card__nombre">${P.esc(p.categoria_nombre)}${p.descripcion ? ` · ${P.esc(p.descripcion)}` : ''}</p>
             <p class="categoria-card__cantidad">${P.esc(sub)}</p>
           </div>
           <span class="plan-chip plan-chip--${nivel}">${ETIQUETAS[nivel]}</span>
@@ -338,6 +338,7 @@
     $('presupuesto-guardar-texto').textContent = editando ? 'Guardar cambios' : 'Crear presupuesto';
     setCategoria(editando ? p.categoria : '', editando ? p.categoria_nombre : '');
     P.setMonto($('presupuesto-limite'), editando ? p.limite : '');
+    $('presupuesto-descripcion').value = editando ? (p.descripcion || '') : '';
     marcarAtajo(null);
     if (editando) {
       estado.dpInicio?.setValor(p.fecha_inicio);
@@ -357,6 +358,7 @@
       limite: P.leerMonto($('presupuesto-limite')),
       fecha_inicio: $('presupuesto-inicio').value,
       fecha_fin: $('presupuesto-fin').value,
+      descripcion: $('presupuesto-descripcion').value.trim(),
     };
     if (!cuerpo.categoria) return P.toast('Selecciona una categoría.', 'info');
     if (!cuerpo.limite) return P.toast('El límite debe ser mayor a 0.', 'info');

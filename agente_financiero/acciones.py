@@ -16,10 +16,15 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from ahorros.models import AhorroMeta
+from ahorros.services import AporteError, MetaError, crear_meta, registrar_aporte
 from categorias.models import Categoria
 from dashboard.services import obtener_disponible
 from movimientos.models import Movimiento
 from presupuesto.models import Presupuesto
+from presupuesto.services import NOMBRES_MES, ReglaPresupuestoError, aplicar_plan_presupuestos
+from programaciones.models import Programacion
+from programaciones.services import EstadoProgramacionError, cambiar_estado
 
 from .models import AccionPendiente
 
@@ -88,6 +93,10 @@ def confirmar_accion(usuario, token) -> str:
         AccionPendiente.Tipo.EDITAR_MOVIMIENTO: _editar_movimiento,
         AccionPendiente.Tipo.ELIMINAR_MOVIMIENTO: _eliminar_movimiento,
         AccionPendiente.Tipo.ELIMINAR_PRESUPUESTO: _eliminar_presupuesto,
+        AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS: _aplicar_plan_presupuestos,
+        AccionPendiente.Tipo.REGISTRAR_APORTE: _registrar_aporte,
+        AccionPendiente.Tipo.CREAR_META_AHORRO: _crear_meta_ahorro,
+        AccionPendiente.Tipo.CAMBIAR_ESTADO_PROGRAMACION: _cambiar_estado_programacion,
     }
     try:
         with transaction.atomic():
@@ -180,3 +189,55 @@ def _eliminar_presupuesto(usuario, datos) -> str:
     texto = f"Eliminé el presupuesto de {pres.categoria.nombre}."
     pres.delete()
     return texto
+
+
+def _aplicar_plan_presupuestos(usuario, datos) -> str:
+    try:
+        aplicados = aplicar_plan_presupuestos(usuario, datos)
+    except ReglaPresupuestoError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    mes = NOMBRES_MES[datetime.fromisoformat(datos["periodo"]["inicio"]).month]
+    n = len(aplicados)
+    if n == 1:
+        return f"Listo: 1 presupuesto aplicado para {mes}."
+    return f"Listo: {n} presupuestos aplicados para {mes}."
+
+
+def _registrar_aporte(usuario, datos) -> str:
+    meta = (
+        AhorroMeta.objects.select_for_update().select_related("categoria")
+        .filter(pk=datos["meta_id"], usuario=usuario).first()
+    )
+    if meta is None:
+        raise ErrorAccion("La meta ya no existe.")
+    try:
+        _, completada = registrar_aporte(
+            meta, Decimal(datos["monto"]), datos["extraordinario"], aporte_id=datos.get("aporte_id"),
+        )
+    except AporteError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Meta completada. Lo lograste." if completada else "Aporte registrado."
+
+
+def _crear_meta_ahorro(usuario, datos) -> str:
+    campos = {k: datos.get(k, "") for k in (
+        "categoria", "monto_meta", "frecuencia", "fecha_meta", "cantidad_cuotas", "descripcion",
+    )}
+    if not Categoria.objects.filter(pk=campos["categoria"], tipo="AHORRO", activo=True).exists():
+        raise ErrorAccion("La categoría ya no está disponible.")
+    try:
+        crear_meta(usuario, campos)
+    except MetaError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Meta creada."
+
+
+def _cambiar_estado_programacion(usuario, datos) -> str:
+    prog = Programacion.objects.select_for_update().filter(pk=datos["programacion_id"], usuario=usuario).first()
+    if prog is None:
+        raise ErrorAccion("La programación ya no existe.")
+    try:
+        cambiar_estado(prog, datos["activo"])
+    except EstadoProgramacionError as exc:
+        raise ErrorAccion(str(exc)) from exc
+    return "Programación reanudada." if datos["activo"] else "Programación pausada."

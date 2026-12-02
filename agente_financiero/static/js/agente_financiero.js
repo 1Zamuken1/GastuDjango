@@ -353,12 +353,56 @@
     VENCIDA: "Venció sin confirmarse",
   };
 
+  // Tabla de detalle de la tarjeta: se arma con nodos y textContent, nunca con innerHTML.
+  function nodoDetalle(d) {
+    var cont = document.createElement("div");
+    cont.className = "agente-detalle";
+    function elemento(tag, clase, texto) {
+      var el = document.createElement(tag);
+      if (clase) el.className = clase;
+      if (texto !== undefined && texto !== null) el.textContent = String(texto);
+      return el;
+    }
+    if (d.titulo) cont.appendChild(elemento("p", "agente-detalle__titulo", d.titulo));
+    var filas = Array.isArray(d.filas) ? d.filas : [];
+    if (filas.length) {
+      var tabla = elemento("table", "agente-detalle__tabla");
+      var cuerpo = document.createElement("tbody");
+      filas.forEach(function(f) {
+        var tr = document.createElement("tr");
+        tr.appendChild(elemento("td", "agente-detalle__etiqueta", f.etiqueta));
+        tr.appendChild(elemento("td", "agente-detalle__monto", f.monto));
+        tr.appendChild(elemento("td", "agente-detalle__nota", f.nota));
+        cuerpo.appendChild(tr);
+      });
+      tabla.appendChild(cuerpo);
+      cont.appendChild(tabla);
+    }
+    var omitidas = Array.isArray(d.omitidas) ? d.omitidas : [];
+    if (omitidas.length) {
+      cont.appendChild(elemento("p", "agente-detalle__subtitulo", "Omitidas"));
+      var lista = elemento("ul", "agente-detalle__omitidas");
+      omitidas.forEach(function(o) {
+        lista.appendChild(elemento("li", "", o.texto + (o.motivo ? " - " + o.motivo : "")));
+      });
+      cont.appendChild(lista);
+    }
+    if (d.total) {
+      var total = elemento("p", "agente-detalle__total");
+      total.appendChild(elemento("span", "", "Total"));
+      total.appendChild(elemento("strong", "", d.total));
+      cont.appendChild(total);
+    }
+    return cont;
+  }
+
   function renderConfirmacion(b) {
     var token = String(b.token || "");
     var estado = b.estado || "PENDIENTE";
     var html = '<div class="agente-confirmacion" data-token="' + escaparHTML(token) + '" role="group" aria-label="Acción por confirmar">';
     html += '  <div class="agente-confirmacion__cabecera"><i data-lucide="shield-check" aria-hidden="true"></i><span>Revisa antes de guardar</span></div>';
     html += '  <p class="agente-confirmacion__resumen">' + escaparHTML(b.resumen || "") + '</p>';
+    if (b.detalle && typeof b.detalle === "object") html += nodoDetalle(b.detalle).outerHTML;
     if (estado === "PENDIENTE" && token) {
       html += '  <div class="agente-confirmacion__acciones">';
       html += '    <button type="button" class="agente-confirmacion__btn agente-confirmacion__btn--ok" data-decision="confirmar">Confirmar</button>';
