@@ -577,6 +577,20 @@ class EjecutorHerramientas:
         except pres.ReglaPresupuestoError as exc:
             return {"error": str(exc)}
 
+        sin_categoria = [o["texto"] for o in plan["omitidas"] if o["motivo"] == pres.MOTIVO_SIN_CATEGORIA]
+        if sin_categoria:
+            # Sin tarjeta: el modelo no conoce las categorias; se las damos para que reintente.
+            return {
+                "estado": "FALTA_CATEGORIA",
+                "filas_sin_categoria": sin_categoria,
+                "categorias_disponibles": [limpiar_texto(c.nombre, 60) for c in self._categorias_disponibles("EGRESO")],
+                "instruccion": (
+                    "Aún no preparé la tarjeta. Llama otra vez a preparar_plan_presupuestos con TODAS las filas, "
+                    "asignando a estas la categoría más parecida de categorias_disponibles "
+                    "(si ninguna sirve, la de otros gastos). Deja en texto lo que escribió el usuario."
+                ),
+            }
+
         nombre_mes = pres.NOMBRES_MES[mes]
         ahorro = plan["ahorro"]
         omitidas = plan["omitidas"] + [{"texto": a["texto"], "motivo": "Va como aporte de ahorro"} for a in ahorro]

@@ -103,6 +103,48 @@ def test_chat_de_punta_a_punta_plan_de_presupuestos_y_aporte(proveedores_prueba,
     assert meta.total_acumulado == Decimal("100000")
 
 
+def test_chat_plan_reintenta_cuando_faltan_categorias(proveedores_prueba, cache_limpia, adaptador_falso):
+    from django.utils import timezone
+
+    from presupuesto.models import Presupuesto
+
+    usuario = Usuario.objects.create_user(email="ret@example.com", password="pass1234", username="ret")
+    hoy = timezone.localdate()
+    for nombre in ("Salud", "Transporte"):
+        Categoria.objects.get_or_create(nombre=nombre, tipo="EGRESO")
+    # Primera llamada: el modelo deja las categorias como las escribio el usuario y redacta el texto.
+    sin_mapear = _llamada("c1", "preparar_plan_presupuestos", {"mes": hoy.month, "anio": hoy.year, "filas": [
+        {"texto": "Presupuesto para Gafas", "categoria": "Gafas", "monto": 461000},
+        {"texto": "Transporte", "categoria": "Transporte", "monto": 80000},
+    ]})
+    mapeado = _llamada("c2", "preparar_plan_presupuestos", {"mes": hoy.month, "anio": hoy.year, "filas": [
+        {"texto": "Presupuesto para Gafas", "categoria": "Salud", "monto": 461000},
+        {"texto": "Transporte", "categoria": "Transporte", "monto": 80000},
+    ]})
+    falso = adaptador_falso([
+        RespuestaLLM(texto="", tokens_entrada=1, tokens_salida=1, tool_calls=[sin_mapear]),
+        RespuestaLLM(texto="", tokens_entrada=1, tokens_salida=1, tool_calls=[mapeado]),
+        RespuestaLLM(texto="Quedó lista para confirmar.", tokens_entrada=1, tokens_salida=1),
+    ])
+
+    cliente = Client()
+    cliente.force_login(usuario)
+    r = cliente.post("/api/agente/chat/", data=json.dumps({"mensaje": "Gafas 461000, Transporte 80000"}),
+                     content_type="application/json")
+
+    data = r.json()
+    tarjetas = [b for b in data["bloques"] if b.get("tipo") == "confirmacion"]
+    assert len(tarjetas) == 1
+    assert AccionPendiente.objects.filter(usuario=usuario).count() == 1
+    # El modelo recibio la lista de categorias para reintentar.
+    resultado_primera = next(m for m in falso.llamadas[1]["mensajes"] if m.get("role") == "tool")
+    assert "FALTA_CATEGORIA" in resultado_primera["content"] and "Salud" in resultado_primera["content"]
+    assert [f["etiqueta"] for f in tarjetas[0]["detalle"]["filas"]] == ["Salud · Gafas", "Transporte"]
+    conf = cliente.post(f"/api/agente/acciones/{tarjetas[0]['token']}/confirmar/")
+    assert conf.status_code == 200, conf.content
+    assert Presupuesto.objects.get(usuario=usuario, categoria__nombre="Salud").descripcion == "Gafas"
+
+
 def test_reserva_de_acciones_incluye_las_tools_de_presupuestos_ahorros_y_programaciones():
     from agente_financiero.chat_ia import MSG_SISTEMA_RESERVA, tools_para
 

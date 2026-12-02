@@ -1,4 +1,5 @@
 import calendar
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -318,6 +319,14 @@ MESES_CORTOS = {n: nombre[:3] for n, nombre in NOMBRES_MES.items()}
 MAX_DESCRIPCION_PRESUPUESTO = 120
 MOTIVO_SIN_CATEGORIA = "Sin categoría de gasto que coincida"
 PALABRAS_AHORRO = ("ahorro", "emergencia")
+# El modelo a veces redacta el texto ("Presupuesto para Gafas") en vez de copiar el del usuario.
+RE_PREFIJO_FILA = re.compile(r"^\s*presupuestos?\s+(para|de|del|en)\s+", re.IGNORECASE)
+
+
+def limpiar_texto_fila(texto) -> str:
+    """Texto de una fila del plan sin el prefijo 'Presupuesto para/de/en' que agrega el modelo."""
+    limpio = RE_PREFIJO_FILA.sub("", str(texto or "")).strip()
+    return limpio or str(texto or "").strip()
 
 
 def formatear_rango(inicio, fin) -> str:
@@ -412,7 +421,7 @@ def construir_plan_presupuestos(usuario, filas, mes, anio, hoy=None) -> dict:
 
     omitidas, ahorro, grupos = [], [], {}
     for fila in filas:
-        texto = str(fila["texto"]).strip()
+        texto = limpiar_texto_fila(fila["texto"])
         monto = Decimal(str(fila["monto"])).quantize(Decimal("0.01"))
         egreso = resolver_por_nombre(egresos, fila["categoria"])
         if _es_fila_de_ahorro(texto, fila["categoria"], egreso, cats_ahorro, metas):
