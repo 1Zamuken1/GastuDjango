@@ -723,6 +723,8 @@ class EjecutorHerramientas:
         progs = Programacion.objects.filter(usuario=self.usuario).select_related("categoria").order_by(
             "-activo", F("proxima_ejecucion").asc(nulls_last=True), "id",
         )[:50]
+        if not progs:
+            return {"programaciones": [], "mensaje": "El usuario no tiene programaciones, ni activas ni pausadas."}
         return {"programaciones": [{
             "id": p.id,
             "descripcion": limpiar_texto(p.descripcion, 100),

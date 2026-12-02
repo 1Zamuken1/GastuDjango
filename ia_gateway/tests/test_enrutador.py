@@ -111,3 +111,13 @@ def test_hay_candidatos(proveedores_prueba):
     proveedores_prueba["r1"].delete()
     proveedores_prueba["r2"].delete()
     assert not hay_candidatos("RAPIDO")
+
+
+def test_modelo_principal_ignora_el_enfriamiento(proveedores_prueba, cache_limpia):
+    from ia_gateway.adaptadores.base import LimiteTemporal
+    from ia_gateway.enrutador import Candidato, modelo_principal
+    r1 = proveedores_prueba["r1"]
+    registrar_fallo(Candidato(modelo=r1, proveedor=r1.proveedor, api_key="k"), LimiteTemporal(60))
+    assert cadena("RAPIDO")[0].modelo.identificador == "r2"
+    assert modelo_principal("RAPIDO").identificador == "r1"
+    assert modelo_principal("RAZONAMIENTO").identificador == "z1"
