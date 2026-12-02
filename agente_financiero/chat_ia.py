@@ -52,4 +52,6 @@ def etiqueta_modelo(resultado, decision) -> str:
     visible = resultado.modelo.nombre_visible
     if decision.razonamiento_agotado:
         return f"{visible} · razonamiento agotado hoy"
+    if getattr(resultado, "es_respaldo", False):
+        return f"{visible} · respaldo"
     return f"{visible} · {resultado.modelo.palabra_clave}"

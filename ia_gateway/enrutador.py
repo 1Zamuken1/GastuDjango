@@ -86,6 +86,24 @@ def _cadena_modo(modo, requiere_tools, requiere_json) -> list[Candidato]:
     return candidatos
 
 
+def modelo_principal(modo: str, *, requiere_tools: bool = False, requiere_json: bool = False) -> ModeloIA | None:
+    """Primer modelo del modo con key configurada, sin contar pausas temporales.
+
+    Sirve para saber si quien respondio es un respaldo: cuando el principal esta
+    enfriado por cupo, `cadena` lo salta y responde el siguiente.
+    """
+    modelos = (
+        ModeloIA.objects.filter(modo=modo, activo=True, retirado_en__isnull=True, proveedor__activo=True)
+        .select_related("proveedor")
+        .order_by("orden", "id")
+    )
+    if requiere_tools:
+        modelos = modelos.filter(soporta_tools=True)
+    if requiere_json:
+        modelos = modelos.filter(soporta_json=True)
+    return next((m for m in modelos if m.proveedor.api_key), None)
+
+
 def cadena(modo: str, *, requiere_tools: bool = False, requiere_json: bool = False) -> list[Candidato]:
     """Candidatos disponibles para el modo; RAZONAMIENTO termina con la cadena RAPIDO."""
     resultado = _cadena_modo(modo, requiere_tools, requiere_json)

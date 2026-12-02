@@ -1361,6 +1361,14 @@ def test_plan_reintento_con_categorias_asignadas_crea_la_tarjeta(usuario, cats_p
     assert [f["etiqueta"] for f in e.tarjetas[0]["detalle"]["filas"]] == ["Salud · Gafas", "Transporte · Bus"]
 
 
+def test_plan_quita_el_monto_que_el_modelo_pega_al_texto(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(
+        ("Gafas: 461.000", "Salud", 461000), ("Transporte $80.000", "Transporte", 80000),
+    ))
+    assert [f["etiqueta"] for f in e.tarjetas[0]["detalle"]["filas"]] == ["Salud · Gafas", "Transporte"]
+
+
 def test_plan_quita_prefijo_presupuesto_para_del_texto(usuario, cats_plan):
     e = EjecutorHerramientas(usuario)
     e.ejecutar("preparar_plan_presupuestos", _args_plan(
@@ -1711,6 +1719,11 @@ def _prog(usuario, categoria, descripcion="Arriendo", activo=True, **extra):
     return Programacion.objects.create(**datos)
 
 
+def test_listar_programaciones_sin_ninguna_lo_dice_claro(usuario):
+    res = _datos(EjecutorHerramientas(usuario).ejecutar("listar_programaciones", {}))
+    assert res == {"programaciones": [], "mensaje": "El usuario no tiene programaciones, ni activas ni pausadas."}
+
+
 def test_listar_programaciones(usuario, cat_egreso):
     otro = Usuario.objects.create_user(email="otro@example.com", password="pass1234", username="otro")
     pausada = _prog(usuario, cat_egreso, "Gimnasio", activo=False)
@@ -1859,3 +1872,27 @@ def test_estado_programacion_ajena_por_id_es_error(usuario, cat_egreso):
         "preparar_estado_programacion", {"programacion": "Ajena", "programacion_id": ajena.id, "activo": False}))
     assert "error" in res and e.tarjetas == []
     assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_etiqueta_modelo_marca_respaldo():
+    from types import SimpleNamespace
+    from agente_financiero.chat_ia import etiqueta_modelo
+    modelo = SimpleNamespace(nombre_visible="gpt-oss 20B", palabra_clave="ágil")
+    decision = SimpleNamespace(razonamiento_agotado=False)
+    con = SimpleNamespace(modelo=modelo, es_respaldo=True)
+    sin = SimpleNamespace(modelo=modelo, es_respaldo=False)
+    assert etiqueta_modelo(con, decision) == "gpt-oss 20B · respaldo"
+    assert etiqueta_modelo(sin, decision) == "gpt-oss 20B · ágil"
+
+
+@pytest.mark.django_db
+def test_modos_marca_respaldo_temporal_si_el_principal_esta_pausado(usuario, monkeypatch):
+    from types import SimpleNamespace
+    from django.test import Client
+    principal = SimpleNamespace(pk=1, nombre_visible="gpt-oss 120B", palabra_clave="analítico")
+    respaldo = SimpleNamespace(pk=2, nombre_visible="gpt-oss 20B", palabra_clave="ágil")
+    monkeypatch.setattr("agente_financiero.api_views.cadena", lambda modo, **kw: [SimpleNamespace(modelo=respaldo)])
+    monkeypatch.setattr("agente_financiero.api_views.modelo_principal", lambda modo, **kw: principal)
+    c = Client(); c.force_login(usuario)
+    modo = c.get("/api/agente/modos/").json()["modos"][1]
+    assert modo["modelo"] == "gpt-oss 20B" and modo["palabra_clave"] == "respaldo temporal"

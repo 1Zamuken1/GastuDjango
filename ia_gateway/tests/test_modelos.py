@@ -39,3 +39,11 @@ def test_variable_api_key_rechaza_nombres_ajenos(db, nombre):
 def test_variable_api_key_acepta_nombre_valido(db):
     prov = Proveedor(nombre="X", slug="x", url_base="https://x.test/v1", variable_api_key="GROQ_API_KEY")
     prov.full_clean()
+
+
+def test_qwen_de_groq_queda_en_la_cadena_antes_del_respaldo_libre():
+    qwen = ModeloIA.objects.get(proveedor__slug="groq", identificador="qwen/qwen3.8-27b")
+    assert qwen.activo and qwen.modo == "RAPIDO" and qwen.soporta_tools
+    veinte = ModeloIA.objects.get(proveedor__slug="groq", identificador="openai/gpt-oss-20b")
+    libre = ModeloIA.objects.get(identificador="openrouter/free")
+    assert veinte.orden < qwen.orden < libre.orden
