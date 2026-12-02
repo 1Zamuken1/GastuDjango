@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from .adaptadores import obtener_adaptador
 from .adaptadores.base import ErrorProveedor, ProveedorCaido
 from .adaptadores.openai_compatible import limpiar_mensaje_asistente
-from .enrutador import Candidato, cadena, registrar_fallo
+from .enrutador import Candidato, cadena, modelo_principal, registrar_fallo
 from .models import ModeloIA, UsoIA
 from .tareas import TAREAS
 
@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 PEDIDO_CONTINUAR = "Continúa exactamente donde quedaste, sin repetir lo ya escrito."
 MAX_TOOL_CALLS_POR_VUELTA = 5
+# Reserva de salida en vueltas que ofrecen tools: cubre el razonamiento de gpt-oss y una
+# llamada grande (plan de 20 filas). Dos vueltas caben en los 8000 tokens/minuto de Groq.
+TOPE_VUELTA_CON_TOOLS = 900
 MAX_ARGUMENTOS_BYTES = 4000
 
 
@@ -30,6 +33,7 @@ class ResultadoIA:
     modelo: ModeloIA
     continuaciones: int
     uso: UsoIA
+    es_respaldo: bool = False  # respondio un modelo distinto al principal del modo
 
 
 def _ms(desde: float) -> int:
@@ -129,7 +133,11 @@ class _Ejecucion:
             resultado=UsoIA.Resultado.OK,
             **campos,
         )
-        return ResultadoIA(texto=texto, modelo=candidato.modelo, continuaciones=continuaciones, uso=uso)
+        principal = modelo_principal(self.modo_efectivo, **self.requisitos)
+        es_respaldo = principal is not None and principal.pk != candidato.modelo.pk
+        return ResultadoIA(
+            texto=texto, modelo=candidato.modelo, continuaciones=continuaciones, uso=uso, es_respaldo=es_respaldo,
+        )
 
 
 def completar(*, tarea: str, mensajes: list[dict], usuario=None, modo: str = "RAPIDO") -> ResultadoIA:
@@ -243,7 +251,11 @@ def conversar_con_tools(
         try:
             for vuelta in range(max_vueltas):
                 es_ultima = vuelta == max_vueltas - 1
-                respuesta = ejec.llamar(candidato, trabajo, None if es_ultima else tools, tope)
+                en_informe = bool(decision_informe) and decision_informe[0]
+                # Groq descuenta max_tokens del cupo por minuto aunque no se use: en las
+                # vueltas que ofrecen tools (suelen ser solo la llamada) se reserva menos.
+                limite = tope if es_ultima or en_informe else min(tope, TOPE_VUELTA_CON_TOOLS)
+                respuesta = ejec.llamar(candidato, trabajo, None if es_ultima else tools, limite)
                 if respuesta is None:
                     fallo = True
                     break
