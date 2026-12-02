@@ -97,6 +97,8 @@ def test_chat_de_punta_a_punta_plan_de_presupuestos_y_aporte(proveedores_prueba,
         conf = cliente.post(f"/api/agente/acciones/{tarjeta['token']}/confirmar/")
         assert conf.status_code == 200, conf.content
     assert Presupuesto.objects.filter(usuario=usuario).count() == 3
+    assert Presupuesto.objects.get(usuario=usuario, categoria__nombre="Salud").descripcion == "Gafas"
+    assert tarjeta_aporte["resumen"] == "Aporte de $100.000 a Fondo de Emergencia (cuota 1 de 4)"
     meta.refresh_from_db()
     assert meta.total_acumulado == Decimal("100000")
 

@@ -20,6 +20,7 @@ import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
@@ -598,7 +599,7 @@ class EjecutorHerramientas:
             f"por {acciones.formatear_cop(plan['total'])}"
         )
         if omitidas:
-            resumen += f" ({len(omitidas)} omitidas)"
+            resumen += f" ({len(omitidas)} {'omitida' if len(omitidas) == 1 else 'omitidas'})"
         inicio = date.fromisoformat(plan["periodo"]["inicio"])
         fin = date.fromisoformat(plan["periodo"]["fin"])
         detalle = {
@@ -667,6 +668,10 @@ class EjecutorHerramientas:
 
         cuota = None
         if not extraordinario:
+            # Igual que la pagina del aporte: las cuotas vencidas pasan a perdidas antes de elegir.
+            with transaction.atomic():
+                if ahorros.pasar_cuotas_a_perdidas(elegida):
+                    ahorros.abandono_ahorro(elegida)
             cuota = ahorros.proxima_cuota_habilitada(elegida)
             if cuota is None:
                 return {"error": "No hay una cuota habilitada hoy para esta meta. Puedes hacer un aporte extraordinario."}
@@ -729,7 +734,11 @@ class EjecutorHerramientas:
         if programacion_id:
             elegida = next((p for p in todas if p.id == programacion_id), None)
         else:
-            elegida = resolver_por_nombre(todas, programacion, campos=("descripcion", "categoria__nombre"))
+            # Primero entre las que estan en el estado opuesto (las que si se pueden cambiar).
+            opuestas = [p for p in todas if p.activo != activo]
+            elegida = resolver_por_nombre(opuestas, programacion, campos=("descripcion", "categoria__nombre"))
+            if elegida is None:
+                elegida = resolver_por_nombre(todas, programacion, campos=("descripcion", "categoria__nombre"))
         if elegida is None:
             return {
                 "error": f"No identifiqué una única programación para '{limpiar_texto(programacion, 80)}'. "
@@ -745,7 +754,7 @@ class EjecutorHerramientas:
 
         nombre = limpiar_texto(self._nombre_programacion(elegida), 80)
         if activo:
-            proxima = progs_services._proxima_al_reanudar(elegida, timezone.localdate())
+            proxima = progs_services.proxima_al_reanudar(elegida, self.hoy)
             resumen = f"Reanudar programación '{nombre}' (próxima: {proxima:%d/%m/%Y})"
         else:
             frecuencia = elegida.get_frecuencia_display().lower()

@@ -144,7 +144,7 @@ COMO RESPONDER:
 ACCIONES (registrar, editar o borrar):
 - Las tools preparar_* y crear_movimiento NO guardan nada: dejan una tarjeta para confirmar. Di en una oracion que quedo lista para confirmar, nunca que se guardo.
 - Tabla o lista de montos por categoria: una sola llamada a preparar_plan_presupuestos con TODAS las filas (texto = lo escrito por el usuario, categoria = la de gasto mas parecida); nunca descartes filas en silencio.
-- Aportar a una meta: preparar_aporte. Crear meta: preparar_meta_ahorro. Pausar o reanudar programacion: preparar_estado_programacion (sin nombre claro, listar_programaciones).
+- Aportar a una meta: preparar_aporte. Crear meta: preparar_meta_ahorro. Pausar o reanudar programacion: preparar_estado_programacion (sin nombre claro, listar_programaciones). Puedes llamar varias tools en el mismo turno (ej. plan y aporte).
 - Si corrige una accion "sin confirmar" de la lista ("mejor que sean 25", "no, era ayer"), aun no es movimiento: llama de nuevo a crear_movimiento con los datos de la lista y solo el cambio ("25" son $25.000). La tarjeta anterior se reemplaza sola.
 - Si ya estaba "confirmada por el usuario", es real: buscalo con obtener_movimientos y usa preparar_cambio.
 - Nunca pidas un id al usuario: son internos. Si dice "ese gasto" o "el ultimo", usa la lista ACCIONES DE ESTA CONVERSACION o busca con obtener_movimientos (limite 5). Si hay varios, pregunta por fecha, monto o descripcion.

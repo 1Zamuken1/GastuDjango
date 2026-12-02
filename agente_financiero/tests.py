@@ -30,6 +30,8 @@ from agente_financiero.alertas_service import (
 
 pytestmark = pytest.mark.django_db
 
+TOPE_TOKENS = 3400
+
 
 @pytest.fixture
 def usuario():
@@ -1013,8 +1015,8 @@ class TestHardeningRedTeamingIA:
         from agente_financiero.tools_schema import TOOLS
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
         assert "Nunca pidas un id" in sistema
-        # Estimacion conservadora (3,5 caracteres por token): prompt + tools por debajo de 3.500 tokens (las tools de ahorro y plan subieron el tope).
-        assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < 3500
+        # Estimacion conservadora (3,5 caracteres por token). Protege el TPM del plan gratuito; medido 3.229 + ~5 % de margen.
+        assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < TOPE_TOKENS
 
     def test_prompt_describe_cuando_usar_las_tools_de_presupuestos_ahorros_y_programaciones(self, usuario):
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
@@ -1787,3 +1789,44 @@ def test_confirmar_falla_si_cambio_el_estado(client_auto, usuario, cat_egreso):
     resp = client_auto.post(f"/api/agente/acciones/{e.tarjetas[0]['token']}/confirmar/")
     assert resp.status_code == 400
     assert AccionPendiente.objects.get(token=e.tarjetas[0]["token"]).estado == AccionPendiente.Estado.FALLIDA
+
+
+def test_aporte_marca_vencidas_como_perdidas_y_prepara_la_vigente(usuario, cat_ahorro, con_saldo):
+    meta = _meta_con_cuotas(usuario, cat_ahorro)
+    hoy = timezone.localdate()
+    primera, segunda = meta.aporteahorro_set.order_by("fecha_limite")[:2]
+    AporteAhorro.objects.filter(pk=primera.pk).update(fecha_limite=hoy - timedelta(days=40))
+    AporteAhorro.objects.filter(pk=segunda.pk).update(fecha_limite=hoy + timedelta(days=2))
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_aporte", {"meta": "Viaje", "extraordinario": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert e.tarjetas[0]["resumen"] == "Aporte de $100.000 a Viaje (cuota 2 de 4)"
+    primera.refresh_from_db()
+    assert primera.estado_ap == "PERDIDO"
+    assert AccionPendiente.objects.get(token=e.tarjetas[0]["token"]).datos["aporte_id"] == segunda.id
+
+
+def test_plan_una_omitida_va_en_singular(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000), ("Apoyo", "Familia", 5000)))
+    assert e.tarjetas[0]["resumen"].endswith("(1 omitida)")
+
+
+def test_programacion_prefiere_la_del_estado_opuesto(usuario, cat_egreso):
+    activa = _prog(usuario, cat_egreso, "Arriendo")
+    _prog(usuario, cat_egreso, "Arriendo", activo=False)
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_estado_programacion", {"programacion": "Arriendo", "activo": False}))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert AccionPendiente.objects.get(token=e.tarjetas[0]["token"]).datos == {
+        "programacion_id": activa.id, "activo": False}
+
+
+def test_estado_programacion_ajena_por_id_es_error(usuario, cat_egreso):
+    otro = Usuario.objects.create_user(email="ajeno@example.com", password="pass1234", username="ajeno")
+    ajena = _prog(otro, cat_egreso, "Ajena")
+    e = EjecutorHerramientas(usuario)
+    res = json.loads(e.ejecutar(
+        "preparar_estado_programacion", {"programacion": "Ajena", "programacion_id": ajena.id, "activo": False}))
+    assert "error" in res and e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
