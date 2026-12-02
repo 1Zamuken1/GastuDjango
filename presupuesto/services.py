@@ -321,12 +321,15 @@ MOTIVO_SIN_CATEGORIA = "Sin categoría de gasto que coincida"
 PALABRAS_AHORRO = ("ahorro", "emergencia")
 # El modelo a veces redacta el texto ("Presupuesto para Gafas") en vez de copiar el del usuario.
 RE_PREFIJO_FILA = re.compile(r"^\s*presupuestos?\s+(para|de|del|en)\s+", re.IGNORECASE)
+# Algunos modelos copian tambien el monto ("Gafas: 461.000", "Transporte $80.000").
+RE_MONTO_FINAL = re.compile(r"[\s:=\-–]*\$?\s*\d[\d.,]*\s*$")
 
 
 def limpiar_texto_fila(texto) -> str:
-    """Texto de una fila del plan sin el prefijo 'Presupuesto para/de/en' que agrega el modelo."""
-    limpio = RE_PREFIJO_FILA.sub("", str(texto or "")).strip()
-    return limpio or str(texto or "").strip()
+    """Texto de una fila del plan sin el prefijo 'Presupuesto para' ni el monto final que agrega el modelo."""
+    original = str(texto or "").strip()
+    limpio = RE_MONTO_FINAL.sub("", RE_PREFIJO_FILA.sub("", original)).strip()
+    return limpio or original
 
 
 def formatear_rango(inicio, fin) -> str:
