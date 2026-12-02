@@ -2,7 +2,10 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Programacion
-from .services import monto_mensual_estimado, proxima_inicial, recalcular_tras_edicion
+from .services import (
+    cambiar_estado, hoy_ya_resuelto, monto_mensual_estimado, proxima_inicial, puede_reanudar,
+    recalcular_tras_edicion,
+)
 
 
 class ProgramacionSerializer(serializers.ModelSerializer):
@@ -39,21 +42,21 @@ class ProgramacionSerializer(serializers.ModelSerializer):
         if 'categoria' in validated_data:
             validated_data['tipo'] = validated_data['categoria'].tipo
 
+        solo_estado = set(validated_data) == {'activo'} and validated_data['activo'] != instance.activo
+        if solo_estado and (validated_data['activo'] is False or puede_reanudar(instance)):
+            return cambiar_estado(instance, validated_data['activo'])
+
         cambio_calendario = (
             ('fecha_inicio' in validated_data and validated_data['fecha_inicio'] != instance.fecha_inicio)
             or ('frecuencia' in validated_data and validated_data['frecuencia'] != instance.frecuencia)
         )
         reactivada = validated_data.get('activo') is True and not instance.activo
         hoy = timezone.localdate()
-        hoy_ya_resuelto = bool(
-            instance.fecha_inicio <= hoy
-            and instance.proxima_ejecucion
-            and instance.proxima_ejecucion > hoy
-        )
+        resuelto = hoy_ya_resuelto(instance, hoy)
 
         for campo, valor in validated_data.items():
             setattr(instance, campo, valor)
-        recalcular_tras_edicion(instance, cambio_calendario, reactivada, hoy, hoy_ya_resuelto)
+        recalcular_tras_edicion(instance, cambio_calendario, reactivada, hoy, resuelto)
         instance.save()
         return instance
 

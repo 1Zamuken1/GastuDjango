@@ -152,6 +152,12 @@ class TestRenovar:
         assert nuevo.fecha_inicio <= date.today() <= nuevo.fecha_fin
 
     @pytest.mark.django_db
+    def test_renovar_conserva_la_descripcion(self, vencido):
+        vencido.descripcion = "Gafas"
+        vencido.save(update_fields=["descripcion"])
+        assert renovar_presupuesto(vencido).descripcion == "Gafas"
+
+    @pytest.mark.django_db
     def test_no_renueva_vigente(self, vigente):
         with pytest.raises(RenovacionError):
             renovar_presupuesto(vigente)
