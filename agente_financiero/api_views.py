@@ -14,7 +14,7 @@ from django_ratelimit.decorators import ratelimit
 
 from . import acciones
 from ia_gateway.cupos import cobrar_informe, cobrar_mensaje, restante
-from ia_gateway.enrutador import cadena
+from ia_gateway.enrutador import cadena, modelo_principal
 from ia_gateway.models import ModeloIA
 from ia_gateway.servicios import SinRespuestaIA, conversar_con_tools
 from usuarios.models import Preferencias
@@ -317,11 +317,14 @@ def modos_view(request):
     for modo, etiqueta in (("RAPIDO", "Rápido"), ("RAZONAMIENTO", "Razonamiento")):
         candidatos = cadena(modo, requiere_tools=True)
         modelo = candidatos[0].modelo if candidatos else None
+        principal = modelo_principal(modo, requiere_tools=True)
+        # El principal puede estar pausado unos segundos por cupo: se avisa que responde un respaldo.
+        es_respaldo = modelo is not None and principal is not None and modelo.pk != principal.pk
         modos.append({
             "id": modo,
             "etiqueta": etiqueta,
             "modelo": modelo.nombre_visible if modelo else None,
-            "palabra_clave": modelo.palabra_clave if modelo else None,
+            "palabra_clave": ("respaldo temporal" if es_respaldo else modelo.palabra_clave) if modelo else None,
             "agotado": modo == "RAZONAMIENTO" and cupo["razonamiento"] <= 0,
         })
     return JsonResponse({"ok": True, "modo_actual": preferencias.modo_ia, "modos": modos, "cupo": cupo})
