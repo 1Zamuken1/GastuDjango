@@ -1,11 +1,15 @@
 {# Detalle de una meta: se inyecta en #modal-overlay-aporte desde ahorros.js #}
-<div class="plan-modal plan-modal--ancho ahorro-detalle ahorro-detalle--{{ resumen.estado }}" role="dialog" aria-modal="true" aria-labelledby="detalle-titulo">
+<div class="plan-modal ahorro-detalle ahorro-detalle--{{ resumen.estado }}" role="dialog" aria-modal="true" aria-labelledby="detalle-titulo">
   <div class="plan-modal__header">
     <div class="plan-modal__header-izq">
       <div class="plan-modal__badge"><i data-lucide="piggy-bank"></i></div>
-      <div>
+      <div class="ahorro-detalle__encabezado">
         <p class="plan-modal__titulo font-display" id="detalle-titulo">{{ ahorro.categoria.nombre|default:"Meta de ahorro" }}</p>
-        <p class="plan-modal__subtitulo">{{ ahorro.descripcion|default:"Sin descripción" }}</p>
+        {% if ahorro.descripcion %}
+          <p class="plan-modal__subtitulo ahorro-detalle__descripcion" title="{{ ahorro.descripcion }}">{{ ahorro.descripcion }}</p>
+        {% else %}
+          <p class="plan-modal__subtitulo">Ahorro {{ ahorro.get_frecuencia_display|lower }} en {{ resumen.total_cuotas }} cuota{{ resumen.total_cuotas|pluralize }}</p>
+        {% endif %}
       </div>
     </div>
     <button type="button" class="plan-modal__cerrar" data-cerrar-detalle aria-label="Cerrar">
@@ -13,52 +17,53 @@
     </button>
   </div>
 
-  <div class="plan-modal__cuerpo plan-columnas plan-columnas--detalle">
-    <div class="plan-columnas__col">
-    <div class="ahorro-alerta" id="detalle-error" role="alert" hidden>
-      <i data-lucide="alert-triangle"></i>
-      <span id="detalle-error-texto"></span>
-    </div>
+  <div class="plan-modal__cuerpo ahorro-detalle__cuerpo">
+    <div class="ahorro-detalle__resumen">
+      <div class="ahorro-alerta" id="detalle-error" role="alert" hidden>
+        <i data-lucide="alert-triangle"></i>
+        <span id="detalle-error-texto"></span>
+      </div>
 
-    {# Avance de la meta #}
-    <section class="ahorro-avance">
-      <div class="ahorro-avance__fila">
-        <div>
-          <p class="ahorro-avance__cifra font-display">${{ ahorro.total_acumulado|floatformat:"0g" }}</p>
-          <p class="ahorro-avance__de">de ${{ ahorro.monto_meta|floatformat:"0g" }} ahorrados</p>
+      {# Avance de la meta #}
+      <section class="ahorro-avance" aria-label="Avance de la meta">
+        <div class="ahorro-avance__fila">
+          <div class="ahorro-avance__montos">
+            <p class="ahorro-avance__cifra font-display">${{ ahorro.total_acumulado|floatformat:"0g" }}</p>
+            <p class="ahorro-avance__de">de ${{ ahorro.monto_meta|floatformat:"0g" }} ahorrados</p>
+          </div>
+          <span class="plan-chip plan-chip--{{ resumen.estado }}">{{ resumen.estado_label }}</span>
         </div>
-        <span class="plan-chip plan-chip--{{ resumen.estado }}">{{ resumen.estado_label }}</span>
-      </div>
-      <div class="plan-progreso">
-        <div class="plan-progreso__barra"><div class="plan-progreso__relleno" data-pct="{{ resumen.porcentaje }}"></div></div>
-      </div>
-      <dl class="plan-card__datos plan-card__datos--4">
-        <div><dt>Falta</dt><dd>${{ resumen.restante|floatformat:"0g" }}</dd></div>
-        <div><dt>Avance</dt><dd>{{ resumen.porcentaje }}%</dd></div>
-        <div><dt>Cuotas</dt><dd>{{ resumen.pagadas }}/{{ resumen.total_cuotas }}</dd></div>
-        <div><dt>Frecuencia</dt><dd>{{ ahorro.get_frecuencia_display }}</dd></div>
-      </dl>
-      <p class="ahorro-avance__nota">
-        <i data-lucide="flag"></i>
-        {% if resumen.estado == 'completada' %}
-          Meta lograda. Ahorraste ${{ ahorro.monto_meta|floatformat:"0g" }}.
-        {% elif resumen.proyeccion %}
-          A tu ritmo actual la completas el {{ resumen.proyeccion|date:"j b Y" }}{% if resumen.proyeccion_tarde %}, después de tu fecha meta ({{ ahorro.fecha_meta|date:"j b Y" }}){% else %}. Fecha meta: {{ ahorro.fecha_meta|date:"j b Y" }}{% endif %}.
-        {% else %}
-          Fecha meta: {{ ahorro.fecha_meta|date:"j b Y" }}.
-        {% endif %}
-        {% if resumen.perdidas %}<b class="ahorro-avance__aviso">{{ resumen.perdidas }} cuota{{ resumen.perdidas|pluralize }} vencida{{ resumen.perdidas|pluralize }}.</b>{% endif %}
-      </p>
-    </section>
+        <div class="plan-progreso">
+          <div class="plan-progreso__barra"><div class="plan-progreso__relleno" data-pct="{{ resumen.porcentaje }}"></div></div>
+        </div>
+        <dl class="ahorro-datos">
+          <div><dt>Falta</dt><dd>${{ resumen.restante|floatformat:"0g" }}</dd></div>
+          <div><dt>Avance</dt><dd>{{ resumen.porcentaje }}%</dd></div>
+          <div><dt>Cuotas</dt><dd>{{ resumen.pagadas }}/{{ resumen.total_cuotas }}</dd></div>
+          <div><dt>Frecuencia</dt><dd>{{ ahorro.get_frecuencia_display }}</dd></div>
+        </dl>
+        <p class="ahorro-avance__nota">
+          <i data-lucide="flag"></i>
+          <span>
+            {% if resumen.estado == 'completada' %}
+              Meta lograda. Ahorraste ${{ ahorro.monto_meta|floatformat:"0g" }}.
+            {% elif resumen.proyeccion %}
+              A tu ritmo actual la completas el {{ resumen.proyeccion|date:"j b Y" }}{% if resumen.proyeccion_tarde %}, después de tu fecha meta ({{ ahorro.fecha_meta|date:"j b Y" }}){% else %}. Fecha meta: {{ ahorro.fecha_meta|date:"j b Y" }}{% endif %}.
+            {% else %}
+              Fecha meta: {{ ahorro.fecha_meta|date:"j b Y" }}.
+            {% endif %}
+            {% if resumen.perdidas %}<b class="ahorro-avance__aviso">{{ resumen.perdidas }} cuota{{ resumen.perdidas|pluralize }} vencida{{ resumen.perdidas|pluralize }}.</b>{% endif %}
+          </span>
+        </p>
+      </section>
 
-    {% if resumen.estado != 'completada' %}
-    <div class="ahorro-acciones">
+      {% if resumen.estado != 'completada' %}
       {# Proxima cuota #}
       <section class="ahorro-bloque ahorro-bloque--principal">
         <p class="ahorro-bloque__titulo"><i data-lucide="calendar-check"></i> Próxima cuota</p>
         {% if resumen.proxima and resumen.proxima_disponible and ahorro.categoria.activo %}
           <p class="ahorro-bloque__texto">
-            Cuota {{ resumen.proxima.numero_real }} de {{ total_regulares }}, vence el {{ resumen.proxima.fecha_limite|date:"j b Y" }}
+            Cuota {{ resumen.proxima.numero_real }} de {{ total_regulares }}, vence el <b>{{ resumen.proxima.fecha_limite|date:"j b Y" }}</b>.
           </p>
           <form class="ahorro-form form-aporte-modal" method="post" action="{% url 'ahorros:registrar_aporte' meta_id=ahorro.id %}">
             {% csrf_token %}
@@ -74,7 +79,7 @@
           <p class="ahorro-bloque__texto">La categoría de esta meta está inactiva y no permite aportes.</p>
         {% elif resumen.proxima %}
           <p class="ahorro-bloque__texto">
-            La siguiente cuota (${{ resumen.proxima.aporte_asignado|floatformat:"0g" }}) se habilita el {{ resumen.proxima_desde|date:"j b Y" }} y vence el {{ resumen.proxima.fecha_limite|date:"j b Y" }}.
+            La siguiente cuota (<b>${{ resumen.proxima.aporte_asignado|floatformat:"0g" }}</b>) se habilita el {{ resumen.proxima_desde|date:"j b Y" }} y vence el {{ resumen.proxima.fecha_limite|date:"j b Y" }}.
           </p>
         {% else %}
           <p class="ahorro-bloque__texto">No quedan cuotas programadas. Usa un aporte extraordinario para completar la meta.</p>
@@ -97,16 +102,19 @@
         </form>
       </section>
       {% endif %}
-    </div>
-    {% endif %}
+      {% endif %}
     </div>
 
     {# Linea de tiempo de cuotas #}
-    <section class="plan-columnas__col ahorro-detalle__cuotas">
-      <p class="ahorro-bloque__titulo ahorro-bloque__titulo--lista">
-        <i data-lucide="list-checks"></i> Cuotas
-        <span>{{ resumen.pagadas }} aportadas · {{ resumen.perdidas }} vencidas · {{ resumen.pendientes }} pendientes</span>
-      </p>
+    <section class="ahorro-detalle__cuotas" aria-labelledby="detalle-cuotas-titulo">
+      <div class="ahorro-cuotas__cabecera">
+        <p class="ahorro-bloque__titulo" id="detalle-cuotas-titulo"><i data-lucide="list-checks"></i> Cuotas</p>
+        <ul class="ahorro-leyenda">
+          <li class="ahorro-leyenda__item ahorro-leyenda__item--aportado">{{ resumen.pagadas }} aportada{{ resumen.pagadas|pluralize }}</li>
+          {% if resumen.perdidas %}<li class="ahorro-leyenda__item ahorro-leyenda__item--perdido">{{ resumen.perdidas }} vencida{{ resumen.perdidas|pluralize }}</li>{% endif %}
+          <li class="ahorro-leyenda__item">{{ resumen.pendientes }} pendiente{{ resumen.pendientes|pluralize }}</li>
+        </ul>
+      </div>
       <ol class="ahorro-cuotas">
         {% if cuotas_antes %}
         <li class="ahorro-cuotas__mas">{{ cuotas_antes }} cuota{{ cuotas_antes|pluralize }} anterior{{ cuotas_antes|pluralize:"es" }}</li>
@@ -114,32 +122,28 @@
         {% for cuota in cuotas %}
         <li class="ahorro-cuota ahorro-cuota--{{ cuota.estado_ap|lower }}{% if cuota.es_proxima %} ahorro-cuota--proxima{% endif %}{% if cuota.es_extraordinario %} ahorro-cuota--extra{% endif %}">
           <span class="ahorro-cuota__punto" aria-hidden="true"></span>
-          <div class="ahorro-cuota__info">
-            <p class="ahorro-cuota__nombre">
-              {% if cuota.es_extraordinario %}Aporte extraordinario{% else %}Cuota {{ cuota.numero_real|stringformat:"02d" }}{% endif %}
-            </p>
-            <p class="ahorro-cuota__fecha">
-              {% if cuota.es_extraordinario %}
-                {{ cuota.fecha_aporte|default:cuota.fecha_registro|date:"j b Y" }}
-              {% elif cuota.estado_ap == 'APORTADO' %}
-                Aportada{% if cuota.fecha_aporte %} el {{ cuota.fecha_aporte|date:"j b Y" }}{% endif %}
-              {% else %}
-                Vence el {{ cuota.fecha_limite|date:"j b Y" }}
-              {% endif %}
-            </p>
-          </div>
-          <div class="ahorro-cuota__lado">
-            <span class="ahorro-cuota__monto">${% if cuota.aporte %}{{ cuota.aporte|floatformat:"0g" }}{% else %}{{ cuota.aporte_asignado|floatformat:"0g" }}{% endif %}</span>
-            {% if cuota.estado_ap == 'APORTADO' %}
-              <span class="plan-chip plan-chip--normal">Aportada</span>
-            {% elif cuota.estado_ap == 'PERDIDO' %}
-              <span class="plan-chip plan-chip--atrasada">Vencida</span>
-            {% elif cuota.es_proxima and resumen.proxima_disponible %}
-              <span class="plan-chip plan-chip--por_aportar">Habilitada</span>
+          <span class="ahorro-cuota__nombre">
+            {% if cuota.es_extraordinario %}Aporte extra{% else %}Cuota {{ cuota.numero_real|stringformat:"02d" }}{% endif %}
+          </span>
+          <span class="ahorro-cuota__fecha">
+            {% if cuota.es_extraordinario %}
+              {{ cuota.fecha_aporte|default:cuota.fecha_registro|date:"j b Y" }}
+            {% elif cuota.estado_ap == 'APORTADO' %}
+              {% if cuota.fecha_aporte %}{{ cuota.fecha_aporte|date:"j b Y" }}{% else %}{{ cuota.fecha_limite|date:"j b Y" }}{% endif %}
             {% else %}
-              <span class="plan-chip plan-chip--inactiva">Pendiente</span>
+              Vence {{ cuota.fecha_limite|date:"j b Y" }}
             {% endif %}
-          </div>
+          </span>
+          <span class="ahorro-cuota__monto">${% if cuota.aporte %}{{ cuota.aporte|floatformat:"0g" }}{% else %}{{ cuota.aporte_asignado|floatformat:"0g" }}{% endif %}</span>
+          {% if cuota.estado_ap == 'APORTADO' %}
+            <span class="plan-chip plan-chip--normal ahorro-cuota__estado">Aportada</span>
+          {% elif cuota.estado_ap == 'PERDIDO' %}
+            <span class="plan-chip plan-chip--atrasada ahorro-cuota__estado">Vencida</span>
+          {% elif cuota.es_proxima and resumen.proxima_disponible %}
+            <span class="plan-chip plan-chip--por_aportar ahorro-cuota__estado">Habilitada</span>
+          {% else %}
+            <span class="plan-chip plan-chip--inactiva ahorro-cuota__estado">Pendiente</span>
+          {% endif %}
         </li>
         {% empty %}
         <li class="ahorro-cuotas__mas">Esta meta no tiene cuotas generadas.</li>

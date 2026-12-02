@@ -1315,14 +1315,14 @@ def test_tool_plan_crea_una_tarjeta_con_detalle(usuario, cats_plan):
     e = EjecutorHerramientas(usuario)
     res = _datos(e.ejecutar("preparar_plan_presupuestos", _args_plan(
         ("Bus", "Transporte", 80000), ("Gafas", "Salud", 461000),
-        ("Apoyo familiar", "Familia", 200000), ("Ahorro / emergencia", "Ahorro", 300000),
+        ("Ahorro / emergencia", "Ahorro", 300000),
     )))
     assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
     assert res["siguiente_paso"].startswith("Usa preparar_aporte para: Ahorro / emergencia")
     assert len(e.tarjetas) == 1
     tarjeta = e.tarjetas[0]
     mes = NOMBRES_MES[hoy.month]
-    assert tarjeta["resumen"] == f"Presupuestos de {mes} {hoy.year}: 2 categorías por $541.000 (2 omitidas)"
+    assert tarjeta["resumen"] == f"Presupuestos de {mes} {hoy.year}: 2 categorías por $541.000 (1 omitida)"
     detalle = tarjeta["detalle"]
     assert detalle["titulo"] == f"Presupuestos de {mes} (1 {corto} – {fin} {corto})"
     assert detalle["filas"] == [
@@ -1330,7 +1330,6 @@ def test_tool_plan_crea_una_tarjeta_con_detalle(usuario, cats_plan):
         {"etiqueta": "Salud · Gafas", "monto": "$461.000", "nota": "Crear"},
     ]
     assert detalle["omitidas"] == [
-        {"texto": "Apoyo familiar", "motivo": "Sin categoría de gasto que coincida"},
         {"texto": "Ahorro / emergencia", "motivo": "Va como aporte de ahorro"},
     ]
     assert detalle["total"] == "$541.000"
@@ -1338,6 +1337,36 @@ def test_tool_plan_crea_una_tarjeta_con_detalle(usuario, cats_plan):
     assert accion.tipo == AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS
     assert len(accion.datos["filas"]) == 2
     assert not Presupuesto.objects.filter(usuario=usuario).exists()
+
+
+def test_plan_con_filas_sin_categoria_no_crea_tarjeta_y_devuelve_lista(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    res = _datos(e.ejecutar("preparar_plan_presupuestos", _args_plan(
+        ("Bus", "Transporte", 80000), ("Gafas", "Gafas", 461000), ("Ocio", "Ocio", 150000),
+    )))
+    assert res["estado"] == "FALTA_CATEGORIA"
+    assert res["filas_sin_categoria"] == ["Gafas", "Ocio"]
+    assert "Salud" in res["categorias_disponibles"] and "Transporte" in res["categorias_disponibles"]
+    assert "preparar_plan_presupuestos" in res["instruccion"]
+    assert e.tarjetas == []
+    assert not AccionPendiente.objects.filter(usuario=usuario).exists()
+
+
+def test_plan_reintento_con_categorias_asignadas_crea_la_tarjeta(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Gafas", "Gafas", 461000), ("Bus", "Transporte", 80000)))
+    res = _datos(e.ejecutar("preparar_plan_presupuestos", _args_plan(("Gafas", "Salud", 461000), ("Bus", "Transporte", 80000))))
+    assert res["estado"] == "PENDIENTE_DE_CONFIRMACION"
+    assert len(e.tarjetas) == 1
+    assert [f["etiqueta"] for f in e.tarjetas[0]["detalle"]["filas"]] == ["Salud · Gafas", "Transporte · Bus"]
+
+
+def test_plan_quita_prefijo_presupuesto_para_del_texto(usuario, cats_plan):
+    e = EjecutorHerramientas(usuario)
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(
+        ("Presupuesto para Gafas", "Salud", 461000), ("Presupuesto de Transporte", "Transporte", 80000),
+    ))
+    assert [f["etiqueta"] for f in e.tarjetas[0]["detalle"]["filas"]] == ["Salud · Gafas", "Transporte"]
 
 
 def test_tool_plan_notas_de_renovar_y_actualizar(usuario, cats_plan):
@@ -1808,7 +1837,7 @@ def test_aporte_marca_vencidas_como_perdidas_y_prepara_la_vigente(usuario, cat_a
 
 def test_plan_una_omitida_va_en_singular(usuario, cats_plan):
     e = EjecutorHerramientas(usuario)
-    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000), ("Apoyo", "Familia", 5000)))
+    e.ejecutar("preparar_plan_presupuestos", _args_plan(("Bus", "Transporte", 80000), ("Ahorro mensual", "Ahorro", 5000)))
     assert e.tarjetas[0]["resumen"].endswith("(1 omitida)")
 
 
