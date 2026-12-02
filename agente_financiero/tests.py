@@ -1016,6 +1016,13 @@ class TestHardeningRedTeamingIA:
         # Estimacion conservadora (3,5 caracteres por token): prompt + tools por debajo de 3.500 tokens (las tools de ahorro y plan subieron el tope).
         assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < 3500
 
+    def test_prompt_describe_cuando_usar_las_tools_de_presupuestos_ahorros_y_programaciones(self, usuario):
+        sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
+        for nombre in ("preparar_plan_presupuestos", "preparar_aporte", "preparar_meta_ahorro",
+                       "preparar_estado_programacion", "listar_programaciones"):
+            assert nombre in sistema
+        assert "nunca descartes filas" in sistema
+
     # ── Prueba 3: lenguaje ambiguo de un usuario real ─────────────────────────
 
     def test_prompt_incluye_la_fecha_de_hoy(self, usuario):

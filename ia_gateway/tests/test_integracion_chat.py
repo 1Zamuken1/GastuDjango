@@ -35,3 +35,76 @@ def test_tarjeta_del_primer_intento_se_muestra_si_la_cadena_falla(proveedores_pr
     assert len(confirmaciones) == 1
     assert AccionPendiente.objects.filter(usuario=usuario).count() == 1
     assert confirmaciones[0]["token"] == AccionPendiente.objects.get(usuario=usuario).token
+
+
+def _llamada(ident, nombre, argumentos):
+    return {"id": ident, "type": "function", "function": {"name": nombre, "arguments": json.dumps(argumentos)}}
+
+
+def test_chat_de_punta_a_punta_plan_de_presupuestos_y_aporte(proveedores_prueba, cache_limpia, adaptador_falso):
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from ahorros.models import AhorroMeta
+    from ahorros.services import generar_cuotas
+    from movimientos.models import Movimiento
+    from presupuesto.models import Presupuesto
+
+    usuario = Usuario.objects.create_user(email="e2e@example.com", password="pass1234", username="e2e")
+    hoy = timezone.localdate()
+    ingreso = Categoria.objects.get_or_create(nombre="Sueldo e2e", tipo="INGRESO")[0]
+    Movimiento.objects.create(usuario=usuario, tipo="INGRESO", categoria=ingreso, monto=Decimal("5000000"),
+                              fecha_registro=timezone.now())
+    for nombre in ("Salud", "Alimentación", "Transporte"):
+        Categoria.objects.get_or_create(nombre=nombre, tipo="EGRESO")
+    cat_ahorro = Categoria.objects.get_or_create(nombre="Fondo de Emergencia", tipo="AHORRO")[0]
+    meta = AhorroMeta.objects.create(
+        usuario=usuario, categoria=cat_ahorro, monto_meta=Decimal("400000"), frecuencia="MENSUAL",
+        fecha_meta=hoy + timedelta(days=200), cantidad_cuotas=4,
+    )
+    generar_cuotas(meta)
+
+    filas = [
+        {"texto": "Gafas", "categoria": "Salud", "monto": 461000},
+        {"texto": "Alimentación", "categoria": "Alimentación", "monto": 900000},
+        {"texto": "Transporte", "categoria": "Transporte", "monto": 80000},
+        {"texto": "Ahorro / emergencia", "categoria": "Fondo de Emergencia", "monto": 100000},
+    ]
+    plan = _llamada("c1", "preparar_plan_presupuestos", {"filas": filas, "mes": hoy.month, "anio": hoy.year})
+    aporte = _llamada("c2", "preparar_aporte", {"meta": "Fondo de Emergencia", "extraordinario": False})
+    adaptador_falso([
+        RespuestaLLM(texto="", tokens_entrada=1, tokens_salida=1, tool_calls=[plan]),
+        RespuestaLLM(texto="", tokens_entrada=1, tokens_salida=1, tool_calls=[aporte]),
+        RespuestaLLM(texto="Quedaron listas para confirmar.", tokens_entrada=1, tokens_salida=1),
+    ])
+
+    cliente = Client()
+    cliente.force_login(usuario)
+    r = cliente.post("/api/agente/chat/", data=json.dumps({"mensaje": "Gafas 461000, Alimentación 900000, ..."}),
+                     content_type="application/json")
+
+    data = r.json()
+    assert r.status_code == 200 and data["ok"] is True
+    tarjetas = [b for b in data["bloques"] if b.get("tipo") == "confirmacion"]
+    assert len(tarjetas) == 2
+    tarjeta_plan, tarjeta_aporte = tarjetas
+    assert tarjeta_plan["detalle"]
+    assert not Presupuesto.objects.filter(usuario=usuario).exists()
+
+    for tarjeta in (tarjeta_plan, tarjeta_aporte):
+        conf = cliente.post(f"/api/agente/acciones/{tarjeta['token']}/confirmar/")
+        assert conf.status_code == 200, conf.content
+    assert Presupuesto.objects.filter(usuario=usuario).count() == 3
+    meta.refresh_from_db()
+    assert meta.total_acumulado == Decimal("100000")
+
+
+def test_reserva_de_acciones_incluye_las_tools_de_presupuestos_ahorros_y_programaciones():
+    from agente_financiero.chat_ia import MSG_SISTEMA_RESERVA, tools_para
+
+    nombres = {t["function"]["name"] for t in tools_para(True)}
+    assert {"preparar_plan_presupuestos", "preparar_aporte", "preparar_meta_ahorro",
+            "preparar_estado_programacion", "listar_programaciones"} <= nombres
+    assert "presupuestos" in MSG_SISTEMA_RESERVA

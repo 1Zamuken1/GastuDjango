@@ -592,10 +592,11 @@ Agente financiero (chat con tool calling, informes y alertas personalizadas) que
 
 - **`RecolectorDatos`** (`recolector.py`) — reúne resumen mensual, últimos movimientos, metas de ahorro, presupuestos y programaciones del usuario
 - **`construir_prompt()`** (`prompt_builder.py`) — arma el system prompt con identidad GASTU + contexto financiero
-- **`EjecutorHerramientas`** (`herramientas.py`) — 3 herramientas invocables por el LLM:
-  - `obtener_movimientos(tipo, mes, anio, categoria, limite)` — filtrar movimientos
-  - `obtener_resumen_periodo(mes, anio)` — agregado del mes
-  - `obtener_gastos_por_categoria(anio, mes)` — egresos agrupados
+- **`EjecutorHerramientas`** (`herramientas.py`) — herramientas invocables por el LLM:
+  - Consulta: `obtener_movimientos`, `obtener_resumen_periodo`, `obtener_gastos_por_categoria`, `listar_categorias`, `obtener_estado_ahorros`, `obtener_estado_presupuestos`, `listar_programaciones`, `calcular_proyeccion_meta`, `calcular_ritmo_gasto`, `calcular_capacidad_disponible`
+  - Acciones (solo crean una `AccionPendiente`; nada se guarda hasta que el usuario confirma la tarjeta): `crear_movimiento`, `preparar_cambio`, `preparar_plan_presupuestos` (plan de presupuestos de un mes en una sola tarjeta con tabla de detalle), `preparar_aporte` (aporte normal o extraordinario a una meta), `preparar_meta_ahorro`, `preparar_estado_programacion` (pausar o reanudar)
+  - Informes: `generar_reporte_descarga`
+  - Con el cupo de chat agotado, `TOOLS_RESERVA` deja disponibles las de acciones, `listar_categorias`, `calcular_capacidad_disponible` y `listar_programaciones`
 - **`generar_alertas()`** (`alertas_service.py`) — detecta 6 tipos de situación (balance negativo, presupuesto agotado, metas próximas a vencer, metas casi completas, cuotas pendientes, sin ahorros) y genera alertas con IA + fallback sin IA
 - **Gateway de IA** (`ia_gateway/`) — ver la subseccion siguiente; reemplaza al antiguo `groq_client.py`
 
