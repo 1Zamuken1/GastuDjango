@@ -37,6 +37,31 @@ def test_tarjeta_del_primer_intento_se_muestra_si_la_cadena_falla(proveedores_pr
     assert confirmaciones[0]["token"] == AccionPendiente.objects.get(usuario=usuario).token
 
 
+def test_tarjeta_del_primer_intento_se_muestra_si_el_respaldo_responde_sin_tools(
+    proveedores_prueba, cache_limpia, adaptador_falso
+):
+    usuario = Usuario.objects.create_user(email="r@example.com", password="pass1234", username="r")
+    Categoria.objects.create(nombre="Comida", tipo="EGRESO")
+    argumentos = json.dumps({"tipo": "EGRESO", "categoria": "Comida", "monto": 15000})
+    pide = RespuestaLLM(
+        texto="", tokens_entrada=1, tokens_salida=1,
+        tool_calls=[{"id": "c1", "type": "function", "function": {"name": "crear_movimiento", "arguments": argumentos}}],
+    )
+    # Intento 1 prepara la accion y luego se queda sin cupo; el respaldo responde solo con texto.
+    adaptador_falso([pide, LimiteTemporal(1), RespuestaLLM(texto="Quedó lista para confirmar.", tokens_entrada=1, tokens_salida=1)])
+
+    cliente = Client()
+    cliente.force_login(usuario)
+    r = cliente.post("/api/agente/chat/", data=json.dumps({"mensaje": "registra un gasto de 15000 en comida"}),
+                     content_type="application/json")
+
+    data = r.json()
+    assert r.status_code == 200 and data["ok"] is True
+    confirmaciones = [b for b in data["bloques"] if b.get("tipo") == "confirmacion"]
+    assert len(confirmaciones) == 1
+    assert confirmaciones[0]["token"] == AccionPendiente.objects.get(usuario=usuario).token
+
+
 def _llamada(ident, nombre, argumentos):
     return {"id": ident, "type": "function", "function": {"name": nombre, "arguments": json.dumps(argumentos)}}
 

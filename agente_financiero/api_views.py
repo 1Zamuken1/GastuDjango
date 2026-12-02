@@ -191,10 +191,13 @@ class ChatView(View):
                 al_pasar_a_informe=pasar_a_informe if tarea != "informe" else None,
             )
             respuesta = limpiar_eco_interno(resultado.texto)
-            if not respuesta and ejecutor.tarjetas:
+            # Si un modelo anterior de la cadena preparo una accion y el que respondio no
+            # volvio a llamar la herramienta, la accion sigue pendiente y debe verse.
+            tarjetas = ejecutor.tarjetas + [t for t in ejecutor.tarjetas_preparadas() if t not in ejecutor.tarjetas]
+            if not respuesta and tarjetas:
                 respuesta = "Te dejé lista la acción. Revísala y confirma si está bien."
             bloques, animo, procedencia = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=respuesta)
-            bloques = _con_tarjetas(bloques, respuesta, ejecutor.tarjetas)
+            bloques = _con_tarjetas(bloques, respuesta, tarjetas)
             if informe_sin_cupo:
                 bloques = _con_nota_informe(bloques, respuesta)
             modelo = etiqueta_modelo(resultado, decision)
