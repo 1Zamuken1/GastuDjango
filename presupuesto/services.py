@@ -200,6 +200,7 @@ def renovar_presupuesto(presupuesto, hoy=None):
         limite=presupuesto.limite,
         fecha_inicio=inicio,
         fecha_fin=fin,
+        descripcion=presupuesto.descripcion,
         is_activo=True,
     )
 
@@ -331,13 +332,16 @@ def _periodo_del_mes(mes, anio):
 def _es_fila_de_ahorro(texto, categoria, egreso, cats_ahorro, metas) -> bool:
     """Una fila es de ahorro si nombra una categoria AHORRO o una meta del usuario.
 
-    La coincidencia exacta con un ahorro gana siempre. La parcial (o las palabras
-    'ahorro'/'emergencia') solo cuenta si la fila no coincide con una categoria de
+    La coincidencia exacta con un ahorro gana siempre. Un texto que dice
+    'ahorro' es siempre de ahorro. La parcial (o la palabra 'emergencia') solo cuenta si la fila no coincide con una categoria de
     egreso: asi 'Educación' sigue siendo un gasto aunque exista 'Educación futura'.
     """
     nombres = {normalizar(texto), normalizar(categoria)}
     exactos = {normalizar(c.nombre) for c in cats_ahorro} | {normalizar(m.descripcion) for m in metas}
     if nombres & (exactos - {""}):
+        return True
+    if "ahorro" in normalizar(texto):
+        # El modelo elige una categoria de egreso para toda fila; 'ahorro' en el texto manda.
         return True
     if egreso is not None:
         return False
@@ -500,7 +504,8 @@ def _aplicar_fila(usuario, fila, periodo, hoy):
             excluir_id=presupuesto.pk, fecha_fin_original=presupuesto.fecha_fin, hoy=hoy,
         )
         presupuesto.limite = monto
-        presupuesto.descripcion = descripcion
+        if descripcion:
+            presupuesto.descripcion = descripcion
         presupuesto.save(update_fields=["limite", "descripcion"])
         return presupuesto
 

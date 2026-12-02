@@ -137,6 +137,11 @@ def _proxima_al_reanudar(prog: Programacion, hoy: date) -> date | None:
     return proxima
 
 
+def proxima_al_reanudar(prog: Programacion, hoy: date | None = None) -> date | None:
+    """Próxima ejecución que tendría la programación al reactivarse (None si ya terminó)."""
+    return _proxima_al_reanudar(prog, hoy or timezone.localdate())
+
+
 def puede_reanudar(prog: Programacion, hoy: date | None = None) -> bool:
     """True si al reactivar la programación existiría una próxima ejecución."""
     return _proxima_al_reanudar(prog, hoy or timezone.localdate()) is not None

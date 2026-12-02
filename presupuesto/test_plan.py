@@ -216,3 +216,27 @@ def test_plan_actualiza_presupuesto_que_se_solapa(usuario, cats):
     aplicar_plan_presupuestos(usuario, plan, hoy=hoy)
     personalizado.refresh_from_db()
     assert personalizado.limite == Decimal("300000")
+
+
+def test_plan_texto_con_ahorro_es_ahorro_aunque_la_categoria_sea_de_egreso(usuario, cats):
+    Categoria.objects.get_or_create(nombre="Otros gastos", tipo="EGRESO")
+    plan = _plan(usuario, [
+        _fila("Ahorro / emergencia", "Otros gastos", 300000),
+        _fila("Emergencias médicas", "Salud", 150000),
+    ])
+    assert [a["texto"] for a in plan["ahorro"]] == ["Ahorro / emergencia"]
+    assert [f["categoria_nombre"] for f in plan["filas"]] == ["Salud"]
+    assert plan["omitidas"] == []
+    assert plan["total"] == "150000.00"
+
+
+def test_plan_actualizar_sin_descripcion_conserva_la_existente(usuario, cats):
+    _, inicio, fin = _mes_actual()
+    activo = Presupuesto.objects.create(
+        usuario=usuario, categoria=cats["Salud"], limite=Decimal("100000"), descripcion="Gafas",
+        fecha_inicio=inicio, fecha_fin=fin, is_activo=True,
+    )
+    plan = _plan(usuario, [_fila("Salud", "Salud", 250000)])
+    aplicar_plan_presupuestos(usuario, plan)
+    activo.refresh_from_db()
+    assert activo.limite == Decimal("250000") and activo.descripcion == "Gafas"
