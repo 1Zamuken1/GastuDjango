@@ -111,6 +111,63 @@ def recalcular_tras_edicion(prog: Programacion, cambio_calendario: bool, reactiv
         prog.proxima_ejecucion = None
 
 
+class EstadoProgramacionError(Exception):
+    """Error de negocio al pausar o reanudar una programación."""
+
+
+def hoy_ya_resuelto(prog: Programacion, hoy: date) -> bool:
+    """Indica si la serie actual ya resolvió el día de hoy (su próxima ejecución es posterior)."""
+    return bool(
+        prog.fecha_inicio <= hoy
+        and prog.proxima_ejecucion
+        and prog.proxima_ejecucion > hoy
+    )
+
+
+def _proxima_al_reanudar(prog: Programacion, hoy: date) -> date | None:
+    """Próxima ejecución que tendría la programación al reactivarse (None si ya terminó)."""
+    if prog.fecha_fin and prog.fecha_fin < hoy:
+        return None
+    if prog.proxima_ejecucion and prog.proxima_ejecucion >= hoy:
+        proxima = prog.proxima_ejecucion
+    else:
+        proxima = primera_ocurrencia_desde(prog.fecha_inicio, prog.frecuencia, hoy)
+    if proxima is None or (prog.fecha_fin and proxima > prog.fecha_fin):
+        return None
+    return proxima
+
+
+def proxima_al_reanudar(prog: Programacion, hoy: date | None = None) -> date | None:
+    """Próxima ejecución que tendría la programación al reactivarse (None si ya terminó)."""
+    return _proxima_al_reanudar(prog, hoy or timezone.localdate())
+
+
+def puede_reanudar(prog: Programacion, hoy: date | None = None) -> bool:
+    """True si al reactivar la programación existiría una próxima ejecución."""
+    return _proxima_al_reanudar(prog, hoy or timezone.localdate()) is not None
+
+
+def cambiar_estado(prog: Programacion, activo: bool, hoy: date | None = None) -> Programacion:
+    """Pausa o reanuda una programación con las mismas reglas que la edición web."""
+    hoy = hoy or timezone.localdate()
+    if prog.activo == activo:
+        raise EstadoProgramacionError(
+            'La programación ya está activa.' if activo else 'La programación ya está pausada.'
+        )
+    if activo and not puede_reanudar(prog, hoy):
+        raise EstadoProgramacionError('Esta programación ya terminó y no se puede reanudar.')
+    resuelto = hoy_ya_resuelto(prog, hoy)
+    prog.activo = activo
+    recalcular_tras_edicion(prog, False, activo, hoy, resuelto)
+    if activo and prog.proxima_ejecucion is None:
+        prog.proxima_ejecucion = _proxima_al_reanudar(prog, hoy)
+        if prog.proxima_ejecucion is None:
+            prog.activo = False
+            raise EstadoProgramacionError('Esta programación ya terminó y no se puede reanudar.')
+    prog.save()
+    return prog
+
+
 def calcular_proxima_fecha(programacion: Programacion, hoy: date) -> date | None:
     """Retorna la fecha pendiente de una programación, o None si no hay nada que ejecutar."""
     if not programacion.activo:

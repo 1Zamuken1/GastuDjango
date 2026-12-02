@@ -10,24 +10,23 @@ from categorias.models import Categoria
 from .forms import AhorroMetaForm
 from .models import AhorroMeta, AporteAhorro
 from .services import (
+    AporteError,
+    MetaError,
     abandono_ahorro,
     actualizar_estados_usuario,
     calcular_campo_faltante,
-    cuota_disponible_pago,
-    find_cuota_disponible,
-    generar_cuotas,
+    crear_meta,
+    formatear_pesos,
     hoy_local,
     pasar_cuotas_a_perdidas,
     recalcular_aportes,
-    recalcular_aportes_restantes,
     recalcular_fechas_cuotas,
+    registrar_aporte as registrar_aporte_servicio,
     resumen_meta,
 )
 
 
-def _pesos(valor):
-    """Formatea un monto en pesos sin decimales y con punto de miles: $1.250.000."""
-    return f"${valor:,.0f}".replace(',', '.')
+_pesos = formatear_pesos
 
 
 # ── LISTAR AHORROS ──────────────────────────────────────────────────────────
@@ -88,35 +87,16 @@ def crear_ahorro(request):
     es_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
 
     if request.method == "POST":
-        form = AhorroMetaForm(request.POST)
-
-        if form.is_valid():
-            ahorro = form.save(commit=False)
-            ahorro.usuario = request.user
-
-            fecha_meta, cuotas = calcular_campo_faltante(
-                ahorro.fecha_meta,
-                ahorro.cantidad_cuotas,
-                ahorro.frecuencia,
-                fecha_base=hoy_local(),
-            )
-            ahorro.fecha_meta = fecha_meta
-            ahorro.cantidad_cuotas = cuotas
-            ahorro.total_acumulado = Decimal('0.00')
-
-            if not ahorro.estado:
-                ahorro.estado = AhorroMeta.Estado.SIN_INICIAR.value
-
-            ahorro.save()
-            generar_cuotas(ahorro)
-
+        try:
+            crear_meta(request.user, request.POST)
+        except MetaError as exc:
+            if es_ajax:
+                return JsonResponse({'ok': False, 'errors': exc.errores}, status=400)
+            form = exc.form
+        else:
             if es_ajax:
                 return JsonResponse({'ok': True, 'message': 'Meta creada'})
             return redirect("ahorros:listar_ahorros")
-
-        if es_ajax:
-            errores = {campo: list(errs) for campo, errs in form.errors.items()}
-            return JsonResponse({'ok': False, 'errors': errores}, status=400)
 
     else:
         form = AhorroMetaForm()
@@ -326,85 +306,13 @@ def registrar_aporte(request, meta_id, aporte_id=None):
     if not aporte_ingresado.is_finite() or aporte_ingresado <= Decimal('0.00'):
         return _error_aporte("El monto del aporte debe ser mayor que cero.")
 
-    if ahorro.estado == AhorroMeta.Estado.COMPLETADO.value:
-        return _error_aporte("Esta meta de ahorro ya está completada.")
-    if ahorro.categoria and not ahorro.categoria.activo:
-        return _error_aporte("La categoría de esta meta está inactiva y no permite aportes.")
-
-    monto_meta = ahorro.monto_meta or Decimal('0.00')
-    acumulado_actual = ahorro.total_acumulado or Decimal('0.00')
-    restante_meta = monto_meta - acumulado_actual
-    if monto_meta > Decimal('0.00') and aporte_ingresado > restante_meta:
-        return _error_aporte(f"El aporte supera lo que falta para la meta. Solo necesitas {_pesos(restante_meta)}.")
-
-    hoy = hoy_local()
-
-    from dashboard.services import obtener_disponible
-    disponible_actual = obtener_disponible(usuario, hoy.month, hoy.year)
-    if disponible_actual < aporte_ingresado:
-        return _error_aporte(f"No tienes saldo suficiente para este aporte. Disponible: {_pesos(disponible_actual)}.")
-
     aporte_id = aporte_id or request.POST.get("aporte_id")
     es_extraordinario = request.POST.get('extraordinario') == 'true'
 
-    if es_extraordinario:
-        cuota = AporteAhorro(
-            ahorro=ahorro,
-            estado_ap=AporteAhorro.EstadoAp.PENDIENTE.value,
-            fecha_limite=hoy,
-            aporte_asignado=aporte_ingresado,
-            es_extraordinario=True,
-        )
-    elif aporte_id:
-        cuota = AporteAhorro.objects.select_for_update().filter(id=aporte_id, ahorro=ahorro).first()
-        if cuota is None:
-            return _error_aporte("No encontramos esa cuota.")
-    else:
-        cuota_temp = find_cuota_disponible(meta_id, usuario)
-        if not cuota_temp:
-            return _error_aporte("No hay una cuota disponible para aportar hoy.")
-        cuota = AporteAhorro.objects.select_for_update().get(id=cuota_temp.id)
-
-    if cuota.estado_ap == AporteAhorro.EstadoAp.PERDIDO.value:
-        return _error_aporte(
-            f"Esta cuota venció el {cuota.fecha_limite:%d/%m/%Y} y ya no se puede pagar. "
-            "Puedes ponerte al día con un aporte extraordinario."
-        )
-    if cuota.estado_ap != AporteAhorro.EstadoAp.PENDIENTE.value or cuota.aporte is not None:
-        return _error_aporte("Esta cuota ya tiene un aporte registrado.")
-    if not es_extraordinario and not cuota_disponible_pago(cuota, ahorro.frecuencia):
-        return _error_aporte("Esta cuota todavía no está habilitada para pago.")
-
-    cuota.aporte = aporte_ingresado
-    cuota.estado_ap = AporteAhorro.EstadoAp.APORTADO.value
-    cuota.fecha_aporte = hoy
-    cuota._es_extraordinario = es_extraordinario
-    cuota.save()
-    # La senal post_save de AporteAhorro actualiza el ResumenMensual del mes del aporte.
-
-    total_acumulado = acumulado_actual + aporte_ingresado
-    if monto_meta > Decimal('0.00'):
-        total_acumulado = min(total_acumulado, monto_meta)
-    ahorro.total_acumulado = total_acumulado
-
-    if ahorro.estado in (AhorroMeta.Estado.SIN_INICIAR.value, AhorroMeta.Estado.ABANDONADO.value):
-        ahorro.estado = AhorroMeta.Estado.ACTIVO.value
-
-    completada = monto_meta > Decimal('0.00') and total_acumulado >= monto_meta
-    if completada:
-        ahorro.estado = AhorroMeta.Estado.COMPLETADO.value
-        pendientes = AporteAhorro.objects.filter(
-            ahorro=ahorro, estado_ap=AporteAhorro.EstadoAp.PENDIENTE.value, es_extraordinario=False,
-        )
-        cuotas_eliminadas = pendientes.count()
-        if cuotas_eliminadas > 0:
-            pendientes.delete()
-            ahorro.cantidad_cuotas -= cuotas_eliminadas
-
-    ahorro.save(update_fields=['total_acumulado', 'estado', 'cantidad_cuotas'])
-
-    if not completada and (es_extraordinario or aporte_ingresado != (cuota.aporte_asignado or 0)):
-        recalcular_aportes_restantes(ahorro)
+    try:
+        _, completada = registrar_aporte_servicio(ahorro, aporte_ingresado, es_extraordinario, aporte_id)
+    except AporteError as exc:
+        return _error_aporte(str(exc))
 
     return JsonResponse({
         "ok": True,

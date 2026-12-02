@@ -6,12 +6,17 @@ from .tools_schema import TOOLS
 
 PALABRAS_INFORME = ("informe", "reporte", "analisis", "resumen del ano", "resumen anual", "exporta")
 
-TOOLS_RESERVA = frozenset({"listar_categorias", "calcular_capacidad_disponible", "crear_movimiento", "preparar_cambio"})
+TOOLS_RESERVA = frozenset({
+    "listar_categorias", "calcular_capacidad_disponible", "crear_movimiento", "preparar_cambio",
+    "preparar_plan_presupuestos", "preparar_aporte", "preparar_meta_ahorro",
+    "preparar_estado_programacion", "listar_programaciones",
+})
 TOOLS_DE_INFORME = frozenset({"generar_reporte_descarga"})
 
 MSG_SISTEMA_RESERVA = (
-    "Hoy el usuario agotó su cupo de conversación. Solo puedes registrar o preparar movimientos "
-    "con las herramientas disponibles. Si pide otra cosa, explícale en una frase que la "
+    "Hoy el usuario agotó su cupo de conversación. Solo puedes registrar o preparar movimientos, "
+    "presupuestos, aportes y metas de ahorro, y pausar o reanudar programaciones con las "
+    "herramientas disponibles. Si pide otra cosa, explícale en una frase que la "
     "conversación general se renueva mañana."
 )
 MSG_SIN_CUPO = (
