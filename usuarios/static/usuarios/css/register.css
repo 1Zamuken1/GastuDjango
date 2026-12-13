@@ -8,9 +8,9 @@
 .strength-bar-track {
   height: 4px;
   border-radius: 99px;
-  background: #e2e8f0;
+  background: var(--line, #e2e8f0);
   overflow: hidden;
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .strength-bar-fill {
@@ -28,27 +28,28 @@
 }
 
 /* ── Criterios de contraseña ───────────────────────────────── */
+/* Dos columnas: los cuatro criterios caben sin alargar el formulario */
 .pw-criteria {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px 12px;
   margin-top: 10px;
   padding: 10px 12px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
+  background: var(--white, #fff);
+  border: 1px solid var(--line, #e2e8f0);
+  border-radius: 12px;
 }
 
 .pw-criterion {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.74rem;
-  color: #94a3b8;
+  font-size: 0.8rem;
+  color: #66796f;
   transition: color 0.2s;
 }
 
-.pw-criterion.met { color: #10b981; }
+.pw-criterion.met { color: #047857; }
 
 .pw-criterion .criterion-dot {
   width: 6px;

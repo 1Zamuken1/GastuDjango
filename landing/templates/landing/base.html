@@ -1,273 +1,92 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="es" class="scroll-smooth">
+<html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  
-  <!-- SEO Básico -->
-  <title>{% block title %}GastuApp — Gestión financiera inteligente{% endblock %}</title>
-  <meta name="description" content="GastuApp es tu asistente de finanzas personales. Registra ingresos, controla presupuestos, visualiza reportes y ahorra más dinero con alertas inteligentes." />
-  <meta name="keywords" content="finanzas personales, presupuesto, ahorro, control de gastos, inteligencia artificial, app financiera" />
+
+  <title>{% block title %}GastuApp, tus finanzas personales en orden{% endblock %}</title>
+  <meta name="description" content="GastuApp registra tus ingresos y gastos, controla tus presupuestos, sigue tus metas de ahorro y responde preguntas sobre tu plata con Gastu, su asistente con IA." />
   <meta name="author" content="GastuApp" />
-  
-  <!-- Open Graph / Facebook -->
+  <meta name="theme-color" content="#10231c" />
+
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://gastu.onrender.com/" />
-  <meta property="og:title" content="GastuApp — Toma el control de tu dinero" />
-  <meta property="og:description" content="Registra tus ingresos y gastos de forma sencilla. Recibe reportes visuales y alertas para mejorar tus finanzas personales." />
+  <meta property="og:title" content="GastuApp: cuentas claras, plata tranquila" />
+  <meta property="og:description" content="Registra lo que entra y lo que sale, ponle limite a cada categoria y pregúntale a Gastu en qué se va tu plata." />
   <meta property="og:image" content="https://gastu.onrender.com{% static 'img/gastu_logo_rostro.png' %}" />
-
-  <!-- Twitter -->
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:url" content="https://gastu.onrender.com/" />
-  <meta name="twitter:title" content="GastuApp — Gestión financiera inteligente" />
-  <meta name="twitter:description" content="Empieza a controlar tus gastos y presupuesto gratis con GastuApp." />
+  <meta name="twitter:title" content="GastuApp: cuentas claras, plata tranquila" />
+  <meta name="twitter:description" content="Empieza a controlar tus gastos y presupuestos gratis con GastuApp." />
   <meta name="twitter:image" content="https://gastu.onrender.com{% static 'img/gastu_logo_rostro.png' %}" />
 
   <link rel="icon" type="image/png" href="{% static 'img/gastu_logo_rostro.png' %}" />
 
-  <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
-
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,700;0,800;1,700&family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+
+  {# Tailwind compilado: lo siguen usando las plantillas de allauth que extienden esta base #}
+  <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
+  <link rel="stylesheet" href="{% static 'landing/css/landing.css' %}">
 
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" integrity="sha384-g4NTh/Iv5PPU4xPyhEWqPcwtNXOvdaDI8LLnyYfyNZOjKJeYQyjzQ9X5275eBjpt" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" integrity="sha384-Z3REaz79l2IaAZqJsSABtTbhjgOUYyV3p90XNnAPCSHg3EMTz1fouunq9WZRtj3d" crossorigin="anonymous"></script>
-
-  <style>
-    *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-
-    body {
-      background-color: #ffffff;
-      color: #1e293b;
-      font-family: 'DM Sans', system-ui, sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Scrollbar */
-    ::-webkit-scrollbar { width: 5px; }
-    ::-webkit-scrollbar-track { background: #f1f5f9; }
-    ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 99px; }
-
-    .font-display { font-family: 'Plus Jakarta Sans', sans-serif; letter-spacing: -0.03em; }
-
-    /* Noise overlay sutil */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
-      pointer-events: none;
-      z-index: 9999;
-      opacity: 0.25;
-    }
-
-    .gsap-hidden { opacity: 0; }
-
-    /* Cards */
-    .glass-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.04), 0 12px 24px -4px rgba(0,0,0,0.06);
-    }
-    .content-card {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 2px 4px rgba(0,0,0,0.03), 0 8px 16px rgba(0,0,0,0.04);
-    }
-    .gradient-border { position: relative; }
-    .gradient-border::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      padding: 1px;
-      background: linear-gradient(135deg, rgba(16,185,129,0.5), transparent 50%, rgba(16,185,129,0.15));
-      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-      -webkit-mask-composite: xor;
-      mask-composite: exclude;
-      pointer-events: none;
-    }
-
-    /* Navbar */
-    #navbar { transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease; }
-    #navbar.scrolled {
-      background-color: rgba(255,255,255,0.96) !important;
-      border-bottom: 1px solid #e2e8f0;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-    }
-    #navbar.auth-page {
-      background-color: rgba(255,255,255,0.96) !important;
-      border-bottom: 1px solid #e2e8f0;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-    }
-
-    /* Botones */
-    .btn-emerald {
-      background: #10b981;
-      color: #fff;
-      font-weight: 600;
-      border-radius: 12px;
-      transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
-    }
-    .btn-emerald:hover {
-      background: #059669;
-      transform: translateY(-1px);
-      box-shadow: 0 8px 25px rgba(16,185,129,0.25);
-    }
-    .btn-ghost {
-      border: 1px solid #cbd5e1;
-      color: #64748b;
-      font-weight: 500;
-      border-radius: 12px;
-      transition: border-color 0.2s, color 0.2s, background 0.2s;
-    }
-    .btn-ghost:hover {
-      border-color: #10b981;
-      color: #059669;
-      background: rgba(16,185,129,0.04);
-    }
-
-    /* Step cards */
-    .step-card {
-      border-left: 3px solid transparent;
-      transition: border-color 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
-    }
-    .step-card:hover { transform: translateX(5px); }
-    .step-card.step-1:hover { border-left-color: #10b981; }
-    .step-card.step-2:hover { border-left-color: #60a5fa; }
-    .step-card.step-3:hover { border-left-color: #a78bfa; }
-    .step-card.step-4:hover { border-left-color: #fbbf24; }
-
-    /* Step dots */
-    .step-dot { height: 6px; border-radius: 99px; transition: width 0.4s cubic-bezier(0.34,1.56,0.64,1), background-color 0.3s ease; }
-
-    /* Feature cards */
-    .feat-card { transition: transform 0.3s ease, box-shadow 0.3s ease; }
-    .feat-card:hover { transform: translateY(-5px); box-shadow: 0 20px 40px rgba(0,0,0,0.08); }
-
-    /* Metric cards */
-    .metric-card { transition: transform 0.3s ease, box-shadow 0.3s ease; }
-    .metric-card:hover { transform: translateY(-4px); box-shadow: 0 16px 32px rgba(0,0,0,0.08); }
-
-    /* Spinner */
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .spinning { animation: spin 0.8s linear infinite; }
-
-    /* ── Landing Navbar — Responsive ────────────────────────────── */
-    .landing-nav {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 1rem;
-    }
-    .landing-nav__logo {
-      font-size: 1.5rem;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-    .landing-nav__links {
-      display: none;
-      align-items: center;
-      gap: 2rem;
-    }
-    .landing-nav__auth {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      flex-shrink: 0;
-    }
-    .landing-nav__btn {
-      font-size: 0.875rem;
-      padding: 0.5rem 1rem;
-      white-space: nowrap;
-    }
-
-    /* Tablet / Laptop pequeno (480px – 1023px): logo + botones, sin links nav */
-    @media (min-width: 480px) {
-      .landing-nav__logo { font-size: 1.5rem; }
-      .landing-nav__btn  { padding: 0.5rem 1.25rem; }
-    }
-
-    /* Desktop (>= 1024px): fila completa con links de nav */
-    @media (min-width: 1024px) {
-      .landing-nav__links { display: flex; }
-      .landing-nav__logo  { font-size: 1.5rem; }
-    }
-
-    /* Celular pequeno (< 480px): escala compacta */
-    @media (max-width: 479px) {
-      .landing-nav__logo { font-size: 1.25rem; }
-      .landing-nav__btn  {
-        font-size: 0.75rem;
-        padding: 0.375rem 0.75rem;
-      }
-      .landing-nav__auth { gap: 0.5rem; }
-    }
-  </style>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js" integrity="sha384-B2WBjDzEjJpYvhmi2UyEn7rektqkf5suS6sNoyyrf0EBAwBHdkiXxIlU0V5Ru2ed" crossorigin="anonymous"></script>
 
   {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body class="lp-body {% block body_class %}{% endblock %}">
 
-  <!-- NAVBAR -->
-  <nav id="navbar" class="fixed top-0 left-0 right-0 z-50 bg-white/80">
-    <div class="max-w-6xl 2xl:max-w-7xl mx-auto px-6 py-4">
+  <a class="lp-skip" href="#contenido">Saltar al contenido</a>
 
-      <!-- Navbar: una sola fila responsiva en todas las pantallas -->
-      <div class="landing-nav">
-        <a href="{% url 'landing:home' %}" class="landing-nav__logo font-display font-black text-slate-900 tracking-tight">
-          Gastu<span class="text-emerald-500">App</span>
-        </a>
+  <header id="navbar" class="lp-nav">
+    <div class="lp-nav__inner">
+      <a href="{% url 'landing:home' %}" class="lp-brand" aria-label="GastuApp, inicio">
+        <img src="{% static 'img/gastu_logo_rostro.png' %}" alt="" width="34" height="30" class="lp-brand__owl">
+        <span class="lp-brand__word">Gastu<span>App</span></span>
+      </a>
 
-        <div class="landing-nav__links">
-          <a href="{% url 'landing:home' %}#funciones"
-             class="text-slate-500 hover:text-emerald-600 transition-colors text-sm font-medium">Funciones</a>
-          <a href="{% url 'landing:home' %}#como-funciona"
-             class="text-slate-500 hover:text-emerald-600 transition-colors text-sm font-medium">¿Cómo funciona?</a>
-          <a href="{% url 'landing:home' %}#metricas"
-             class="text-slate-500 hover:text-emerald-600 transition-colors text-sm font-medium">Métricas</a>
-        </div>
+      <nav class="lp-nav__links" aria-label="Secciones">
+        <a href="{% url 'landing:home' %}#como-funciona">Cómo funciona</a>
+        <a href="{% url 'landing:home' %}#incluye">Qué incluye</a>
+        <a href="{% url 'landing:home' %}#usuarios">Usuarios</a>
+      </nav>
 
-        <div class="landing-nav__auth">
-          <a href="{% url 'login' %}" class="btn-ghost landing-nav__btn">Iniciar Sesión</a>
-          <a href="{% url 'register' %}" class="btn-emerald landing-nav__btn">Registrarse</a>
-        </div>
+      <div class="lp-nav__auth">
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard:home' %}" class="lp-btn lp-btn--solid lp-btn--sm">Ir a mi panel</a>
+        {% else %}
+          <a href="{% url 'login' %}" class="lp-btn lp-btn--quiet lp-btn--sm">Iniciar sesión</a>
+          <a href="{% url 'register' %}" class="lp-btn lp-btn--solid lp-btn--sm">Crear cuenta</a>
+        {% endif %}
       </div>
-
     </div>
-  </nav>
+  </header>
 
-  {% block content %}{% endblock %}
+  <main id="contenido">
+    {% block content %}{% endblock %}
+  </main>
 
-  <!-- FOOTER -->
-  <footer class="border-t py-10 bg-slate-50" style="border-color:#e2e8f0;">
-    <div class="max-w-6xl 2xl:max-w-7xl mx-auto px-6 flex flex-col md:flex-row items-center justify-between gap-6">
-      <span class="font-display text-xl font-black text-slate-900">Gastu<span class="text-emerald-500">App</span></span>
-      <p class="text-slate-400 text-sm text-center">© 2026 GastuApp · Gestiona tu dinero con inteligencia.</p>
-      <div class="flex gap-6">
-        <a href="{% url 'login' %}" class="text-slate-400 hover:text-emerald-600 text-sm transition-colors">Login</a>
-        <a href="{% url 'register' %}" class="text-slate-400 hover:text-emerald-600 text-sm transition-colors">Registro</a>
+  {% block footer %}
+  <footer class="lp-footer">
+    <div class="lp-footer__inner">
+      <div class="lp-footer__brand">
+        <span class="lp-brand__word">Gastu<span>App</span></span>
+        <p>Finanzas personales con un búho que lleva las cuentas.</p>
       </div>
+      <nav class="lp-footer__links" aria-label="Cuenta">
+        <a href="{% url 'login' %}">Iniciar sesión</a>
+        <a href="{% url 'register' %}">Crear cuenta</a>
+        <a href="{% url 'account_reset_password' %}">Recuperar contraseña</a>
+      </nav>
+      <p class="lp-footer__legal">&copy; 2026 GastuApp</p>
     </div>
   </footer>
+  {% endblock %}
 
-  <script>
-    lucide.createIcons();
-    const navbar = document.getElementById('navbar');
-    window.addEventListener('scroll', () => {
-      if (window.scrollY > 60) navbar.classList.add('scrolled');
-      else navbar.classList.remove('scrolled');
-    });
-  </script>
-
+  <script src="{% static 'landing/js/base.js' %}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
