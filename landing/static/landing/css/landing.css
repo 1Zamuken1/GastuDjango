@@ -683,69 +683,58 @@ html.lenis, html.lenis body { height: auto; }
 }
 
 /* =============================================================
-   USUARIOS
+   CUENTA DEMO
    ============================================================= */
-.usuarios { padding: 7rem 0; background: var(--white); border-top: 1px solid var(--line); }
-.usuarios__head { max-width: 40rem; margin-bottom: 3rem; }
-.usuarios__grid {
+.demo { padding: 2rem 0 7rem; }
+.demo__card {
   display: grid;
-  gap: 1.25rem;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-}
-.u-card {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
   gap: 1.5rem;
-  padding: 1.75rem;
-  border-radius: 22px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-}
-.u-card blockquote {
-  margin: 0;
-  font-size: 1.08rem;
-  line-height: 1.55;
-  color: var(--ink);
-}
-.u-card blockquote::before { content: '\201C'; }
-.u-card blockquote::after { content: '\201D'; }
-.u-card figcaption { display: flex; align-items: center; gap: .8rem; }
-.u-card__avatar {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: var(--em-wash);
-  color: var(--em-deep);
-  font-family: var(--f-display);
-  font-weight: 800;
-  font-size: 1.15rem;
-}
-.u-card__avatar img { width: 100%; height: 100%; object-fit: cover; }
-.u-card__name { font-weight: 700; display: block; line-height: 1.2; }
-.u-card__desc { font-size: .88rem; color: var(--ink-3); }
-
-.u-card--invite {
+  align-items: center;
   background: var(--ink);
-  border-color: var(--ink);
   color: var(--white);
-  justify-content: flex-start;
+  border-radius: var(--radius-lg);
+  padding: 2rem 1.75rem 0;
+  overflow: hidden;
 }
-.u-card--invite h3 {
+.demo__gastu { width: min(300px, 80%); justify-self: center; order: 2; margin-bottom: -4px; }
+.demo__title {
   font-family: var(--f-display);
   font-weight: 800;
-  font-size: 1.6rem;
-  letter-spacing: -.02em;
-  line-height: 1.1;
-  margin: 0;
+  font-size: clamp(2rem, 3.8vw, 3rem);
+  line-height: 1;
+  letter-spacing: -.035em;
+  margin: 0 0 1rem;
 }
-.u-card--invite p { margin: 0; color: #c4d3cb; }
-.u-card--invite .lp-btn { align-self: flex-start; margin-top: auto; }
+.demo__copy p { margin: 0 0 1.75rem; color: #c4d3cb; max-width: 34rem; }
+.demo__copy p.demo__nota { margin: 1rem 0 0; font-size: .88rem; color: #93a89d; }
+.demo__copy form { margin: 0; }
+.lp-btn[disabled] { opacity: .55; cursor: not-allowed; }
+@media (min-width: 860px) {
+  .demo__card { grid-template-columns: 340px 1fr; padding: 0 3.5rem 0 1.5rem; gap: 3rem; }
+  .demo__gastu { order: 0; width: 100%; align-self: end; }
+  .demo__copy { padding: 3.5rem 0; }
+}
+
+/* Gastu en cada capitulo de la historia */
+.chapter__gastu { width: 104px; height: auto; margin: 0 0 .5rem -6px; }
+.f-goal__avatar { width: 44px; height: 44px; border-radius: 50%; margin-bottom: .5rem; }
+
+/* Tarjeta de la cuenta demo en el login */
+.auth__demo {
+  margin-top: 2rem;
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  background: var(--white);
+  border: 1.5px dashed var(--line);
+}
+.auth__demo img { width: 76px; height: auto; }
+.auth__demo strong { display: block; margin-bottom: .15rem; }
+.auth__demo p { margin: 0 0 .6rem; color: var(--ink-2); font-size: .9rem; }
+.auth__demo form { margin: 0; }
 
 /* =============================================================
    CTA FINAL
@@ -771,8 +760,7 @@ html.lenis, html.lenis body { height: auto; }
 .cierre__ctas { display: flex; flex-wrap: wrap; gap: .75rem; }
 .cierre .lp-btn--quiet { border-color: rgba(16, 35, 28, .35); }
 .cierre .lp-btn--quiet:hover { border-color: var(--ink); }
-/* La imagen trae aire alrededor del buho: se agranda y se apoya en el borde inferior */
-.cierre__owl { width: min(460px, 90%); justify-self: center; margin-bottom: -26%; }
+.cierre__owl { width: min(420px, 85%); justify-self: center; margin-bottom: 0; }
 @media (min-width: 860px) {
   .cierre__grid { grid-template-columns: 1.3fr .7fr; }
 }

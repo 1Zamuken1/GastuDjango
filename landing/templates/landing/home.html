@@ -84,7 +84,8 @@
       {# 1. Registrar #}
       <article class="chapter" data-tinte="#e0f4ea" style="--chapter-color:#047857;">
         <div class="chapter__text">
-          <div class="chapter__kicker"><i data-lucide="pencil-line"></i>Registra</div>
+          <img src="{% static 'landing/img/gastu/gastu_registra.svg' %}" alt="" class="chapter__gastu" width="120" height="96">
+          <div class="chapter__kicker">Registra</div>
           <h3 class="chapter__title">Anota un gasto antes de que se te olvide.</h3>
           <p>Monto, categoría y listo. Cada ingreso y cada egreso queda en su lugar y el saldo del mes se actualiza solo.</p>
         </div>
@@ -105,7 +106,8 @@
       {# 2. Programar #}
       <article class="chapter" data-tinte="#e6ecf8" style="--chapter-color:#1d4ed8;">
         <div class="chapter__text">
-          <div class="chapter__kicker"><i data-lucide="calendar-clock"></i>Programa</div>
+          <img src="{% static 'landing/img/gastu/gastu_programa.svg' %}" alt="" class="chapter__gastu" width="120" height="96">
+          <div class="chapter__kicker">Programa</div>
           <h3 class="chapter__title">Lo fijo se anota solo.</h3>
           <p>Arriendo, internet, el salario de la quincena. Los programas una vez, con su frecuencia, y Gastu los registra cada vez que toca.</p>
         </div>
@@ -128,7 +130,8 @@
       {# 3. Presupuestar #}
       <article class="chapter" data-tinte="#fcf1d6" style="--chapter-color:#9a6700;">
         <div class="chapter__text">
-          <div class="chapter__kicker"><i data-lucide="gauge"></i>Presupuesta</div>
+          <img src="{% static 'landing/img/gastu/gastu_presupuesta.svg' %}" alt="" class="chapter__gastu" width="120" height="96">
+          <div class="chapter__kicker">Presupuesta</div>
           <h3 class="chapter__title">Ponle techo a cada categoría.</h3>
           <p>Decide cuánto quieres gastar en comida, transporte o salidas. Cuando te acercas al límite, te llega el aviso a tiempo, no a fin de mes.</p>
         </div>
@@ -147,7 +150,8 @@
       {# 4. Ahorrar #}
       <article class="chapter" data-tinte="#e0f4ea" style="--chapter-color:#047857;">
         <div class="chapter__text">
-          <div class="chapter__kicker"><i data-lucide="piggy-bank"></i>Ahorra</div>
+          <img src="{% static 'landing/img/gastu/gastu_ahorra.svg' %}" alt="" class="chapter__gastu" width="120" height="96">
+          <div class="chapter__kicker">Ahorra</div>
           <h3 class="chapter__title">Una meta, con fecha y con avance.</h3>
           <p>Crea la meta, define cuánto y para cuándo, y abona cuando puedas. Ves cuánto llevas y cuánto te falta por cuota.</p>
         </div>
@@ -159,6 +163,7 @@
               <span class="f-ring__label lp-num" id="anillo-label">64%</span>
             </div>
             <div>
+              <img src="{% static 'usuarios/img/avatares/gastu_viajero.svg' %}" alt="" class="f-goal__avatar" width="44" height="44">
               <h4>Viaje a Cartagena</h4>
               <p class="lp-num">$1.280.000 de $2.000.000</p>
               <p>Meta para junio</p>
@@ -174,7 +179,8 @@
       {# 5. Preguntar #}
       <article class="chapter" data-tinte="#f1e4f3" style="--chapter-color:#6d2a78;">
         <div class="chapter__text">
-          <div class="chapter__kicker"><i data-lucide="message-circle"></i>Pregunta</div>
+          <img src="{% static 'landing/img/gastu/gastu_pregunta.svg' %}" alt="" class="chapter__gastu" width="120" height="96">
+          <div class="chapter__kicker">Pregunta</div>
           <h3 class="chapter__title">Pregúntale a Gastu, como le preguntarías a un amigo.</h3>
           <p>El asistente con IA lee tus movimientos y te responde con tus números. También puede crear presupuestos o metas cuando se lo pides, y tú confirmas antes de guardar.</p>
         </div>
@@ -233,44 +239,25 @@
 </section>
 
 
-{# ── USUARIOS ───────────────────────────────────────────── #}
-<section id="usuarios" class="usuarios" aria-labelledby="usuarios-title">
+{# ── CUENTA DEMO ────────────────────────────────────────── #}
+<section id="demo" class="demo" aria-labelledby="demo-title">
   <div class="lp-wrap">
-    <div class="usuarios__head">
-      <h2 id="usuarios-title" class="lp-h2">Quienes ya llevan sus cuentas con Gastu</h2>
-      <p class="lp-sub">Personas reales que usan GastuApp para su día a día.</p>
-    </div>
-
-    <div class="usuarios__grid">
-      {% for t in testimonios %}
-      <figure class="u-card" data-card>
-        <blockquote>{{ t.texto }}</blockquote>
-        <figcaption>
-          <span class="u-card__avatar">
-            {% if t.avatar %}
-              <img src="{{ t.avatar.url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
-            {% else %}
-              {{ t.inicial }}
-            {% endif %}
-          </span>
-          <span>
-            <span class="u-card__name">{{ t.nombre }}</span>
-            {% if t.descripcion %}<span class="u-card__desc">{{ t.descripcion }}</span>{% endif %}
-          </span>
-        </figcaption>
-      </figure>
-      {% endfor %}
-
-      <div class="u-card u-card--invite" data-card>
-        {% if testimonios %}
-          <h3>Tu historia puede ser la próxima.</h3>
-          <p>Crea tu cuenta, usa GastuApp un mes y cuéntanos cómo te fue.</p>
+    <div class="demo__card">
+      <img src="{% static 'landing/img/gastu/gastu_demo.svg' %}" alt="" class="demo__gastu" width="320" height="256">
+      <div class="demo__copy">
+        <h2 id="demo-title" class="demo__title">¿Vienes a revisar el proyecto?</h2>
+        <p>Entra a la cuenta demo: tiene tres meses de movimientos, presupuestos, pagos programados y una meta de ahorro ya cargados. No necesitas registrarte.</p>
+        {% if user.is_authenticated %}
+          <p class="demo__nota">Ya tienes una sesión abierta. Ciérrala para entrar a la cuenta demo.</p>
+        {% elif demo_disponible %}
+          <form method="post" action="{% url 'entrar_demo' %}">
+            {% csrf_token %}
+            <button type="submit" class="lp-btn lp-btn--green">Entrar a la cuenta demo</button>
+          </form>
+          <p class="demo__nota">Es una cuenta compartida: lo que cambies lo pueden ver otros visitantes y se reinicia cada cierto tiempo.</p>
         {% else %}
-          <h3>Las primeras historias están por llegar.</h3>
-          <p>GastuApp está recién abierta. Crea tu cuenta, úsala un mes y tu opinión puede ser la primera que veas aquí.</p>
-        {% endif %}
-        {% if not user.is_authenticated %}
-          <a href="{% url 'register' %}" class="lp-btn lp-btn--green">Crear cuenta</a>
+          <button type="button" class="lp-btn lp-btn--green" disabled>Cuenta demo en preparación</button>
+          <p class="demo__nota">Muy pronto vas a poder entrar desde aquí sin registrarte.</p>
         {% endif %}
       </div>
     </div>
@@ -293,7 +280,7 @@
         {% endif %}
       </div>
     </div>
-    <img src="{% static 'img/gastu_grafica.png' %}" alt="Gastu, el búho de GastuApp, señalando una gráfica de ingresos y egresos" class="cierre__owl" loading="lazy" width="460" height="555">
+    <img src="{% static 'landing/img/gastu/gastu_senala.png' %}" alt="Gastu, el búho de GastuApp, señalando sus gráficas de ahorro" class="cierre__owl" loading="lazy" width="560" height="529">
   </div>
 </section>
 

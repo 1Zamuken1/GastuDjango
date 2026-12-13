@@ -21,7 +21,7 @@
         <li><i data-lucide="check"></i><span>Pregúntale a Gastu lo que quieras saber de tu plata.</span></li>
       </ul>
     </div>
-    <img src="{% static 'img/gastu_logo.png' %}" alt="" class="auth__owl">
+    <img src="{% static 'img/gastu_grafica.png' %}" alt="" class="auth__owl">
   </aside>
 
   <div class="auth__main">
@@ -96,6 +96,20 @@
           ¿Todavía no tienes cuenta?
           <a href="{% url 'register' %}" class="auth__link">Crea una gratis</a>
         </p>
+
+        {% if demo_disponible %}
+        <div class="auth__demo">
+          <img src="{% static 'landing/img/gastu/gastu_demo.svg' %}" alt="" width="76" height="61">
+          <div>
+            <strong>¿Solo quieres echar un vistazo?</strong>
+            <p>Entra a la cuenta demo, ya trae datos de ejemplo.</p>
+            <form method="post" action="{% url 'entrar_demo' %}">
+              {% csrf_token %}
+              <button type="submit" class="lp-btn lp-btn--quiet lp-btn--sm">Entrar a la cuenta demo</button>
+            </form>
+          </div>
+        </div>
+        {% endif %}
       </div>
 
     </div>

@@ -1,10 +1,10 @@
 from django.shortcuts import render
 
-from .services import testimonios_publicos
+from usuarios.demo import obtener_cuenta_demo
 
 
 def home(request):
-    """Landing publica. Las cards de usuarios salen de Testimonio (admin)."""
+    """Landing publica. La card de la cuenta demo se activa cuando la cuenta existe."""
     return render(request, 'landing/home.html', {
-        'testimonios': testimonios_publicos(),
+        'demo_disponible': obtener_cuenta_demo() is not None,
     })

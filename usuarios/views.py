@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.conf import settings
 
 from .forms import UsuarioCreationForm, LoginForm, PerfilForm
+from .demo import MENSAJE_BLOQUEO, es_cuenta_demo, obtener_cuenta_demo
 from .services import AVATARES, avatar_de, cambiar_avatar, foto_de_perfil
 from notificaciones.preferencias.models import PreferenciasAlertas
 from notificaciones.preferencias.forms import PreferenciasAlertasForm
@@ -60,7 +61,7 @@ def login_view(request):
     if getattr(request, 'limited', False):
         messages.error(request, 'Demasiados intentos de inicio de sesión. Por favor intenta más tarde.')
         form = LoginForm(request)
-        return render(request, 'usuarios/login.html', {'form': form}, status=429)
+        return render(request, 'usuarios/login.html', _contexto_login(form), status=429)
 
     if request.user.is_authenticated:
         return redirect(settings.LOGIN_REDIRECT_URL)
@@ -79,7 +80,34 @@ def login_view(request):
     else:
         form = LoginForm(request)
 
-    return render(request, 'usuarios/login.html', {'form': form})
+    return render(request, 'usuarios/login.html', _contexto_login(form))
+
+
+def _contexto_login(form):
+    """Contexto del login: el form y si se muestra la tarjeta de la cuenta demo."""
+    return {'form': form, 'demo_disponible': obtener_cuenta_demo() is not None}
+
+
+# ──────────────────────────────────────────────────────────────
+#  CUENTA DEMO
+# ──────────────────────────────────────────────────────────────
+
+@require_POST
+@ratelimit(key='ip', rate='20/h', method='POST', block=False)
+def entrar_demo_view(request):
+    """
+    Inicia sesion en la cuenta demo compartida con un clic (sin contrasena).
+    Solo por POST con CSRF, para que otro sitio no pueda cambiar la sesion.
+    """
+    if getattr(request, 'limited', False):
+        messages.error(request, 'Demasiados intentos. Por favor intenta mas tarde.')
+        return redirect('login')
+    demo = obtener_cuenta_demo()
+    if demo is None:
+        messages.error(request, 'La cuenta demo todavia no esta disponible.')
+        return redirect('login')
+    login(request, demo, backend='django.contrib.auth.backends.ModelBackend')
+    return redirect(settings.LOGIN_REDIRECT_URL)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -128,6 +156,14 @@ def perfil_view(request):
     # AJAX POST — devuelve JSON en lugar de redirect
     if request.method == 'POST':
         is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+        # La cuenta demo es compartida: nadie le cambia el correo, la clave ni la borra.
+        acciones_bloqueadas = ('eliminar_cuenta', 'actualizar_datos', 'cambiar_password')
+        if es_cuenta_demo(request.user) and any(a in request.POST for a in acciones_bloqueadas):
+            if is_ajax:
+                return JsonResponse({'ok': False, 'msg': MENSAJE_BLOQUEO}, status=403)
+            messages.error(request, MENSAJE_BLOQUEO)
+            return redirect('perfil')
 
         if 'eliminar_cuenta' in request.POST:
             try:
