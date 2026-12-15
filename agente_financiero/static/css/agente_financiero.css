@@ -350,6 +350,94 @@
   color: var(--agente-ink-muted);
 }
 
+/* Copiar y editar: discretos, aparecen al pasar el puntero o al enfocar. */
+.agente-me__pie {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.agente-me__pie .agente-btn-action {
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+
+.agente-me:hover .agente-me__pie .agente-btn-action,
+.agente-me__pie .agente-btn-action:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .agente-me__pie .agente-btn-action { opacity: 1; }
+}
+
+.agente-me.is-editando .agente-me__burbuja,
+.agente-me.is-editando .agente-me__pie {
+  display: none;
+}
+
+.agente-me__editor {
+  width: min(560px, 80vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: #ffffff;
+  border: 1.5px solid var(--agente-action);
+  border-radius: 16px;
+}
+
+.agente-me__editor-texto {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--agente-ink);
+}
+
+.agente-me__editor-botones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.agente-me__editor-botones button {
+  border-radius: 10px;
+  padding: 7px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agente-me__editor-cancelar {
+  background: transparent;
+  border: 1px solid var(--agente-line-strong);
+  color: var(--agente-ink);
+}
+
+.agente-me__editor-guardar {
+  background: var(--agente-action);
+  border: 1px solid var(--agente-action);
+  color: #ffffff;
+}
+
+.agente-me__editor-guardar:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.agente-me__editor-botones button:focus-visible {
+  outline: 2px solid var(--agente-action-bright);
+  outline-offset: 2px;
+}
+
 /* ── Respuestas de la IA (.agente-ai — Directo en Lienzo) ───── */
 .agente-ai {
   display: flex;
