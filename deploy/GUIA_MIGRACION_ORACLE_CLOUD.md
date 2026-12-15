@@ -135,10 +135,43 @@ Si asocias un dominio (ej. `app.midominio.com` o uno gratuito de DuckDNS):
 - **Ver logs en vivo:** `docker compose logs -f web`
 - **Reiniciar servicios:** `docker compose restart`
 - **Actualizar cambios de código:** ver la sección 6.
-- **Hacer backup de la base de datos:**
-  ```bash
-  docker compose exec db pg_dump -U gastu_user gastu_db > backup_$(date +%Y%m%d).sql
-  ```
+- **Hacer backup de la base de datos a mano:** `deploy/respaldo_bd.sh` (ver la sección 5.2).
+
+---
+
+## 5.2 Respaldo diario fuera de la VM
+
+`deploy/respaldo_bd.sh` saca un `pg_dump -Fc`, comprueba que se pueda leer, lo deja
+en `~/respaldos/` (7 días) y lo sube a un bucket de Object Storage de Oracle Cloud.
+
+1. **Bucket** (consola de Oracle, Storage → Buckets): nombre `gastu-respaldos`,
+   privado, tier Standard. En *Lifecycle Policy Rules* agregar una regla
+   *Delete* para objetos de más de 30 días.
+2. **URL de subida**: en el bucket, *Pre-Authenticated Requests* → *Create*:
+   *Bucket*, acceso *Permit object writes*, vencimiento lejano (por ejemplo un
+   año; anotar la fecha para renovarla). Copiar la URL completa (termina en `/o/`)
+   al `.env` del servidor como `RESPALDO_PAR_URL=...`. Solo deja subir: con ella
+   no se pueden leer ni borrar respaldos.
+3. **Probar y programar:**
+   ```bash
+   chmod +x ~/GastuDjango/deploy/respaldo_bd.sh
+   ~/GastuDjango/deploy/respaldo_bd.sh
+   (crontab -l 2>/dev/null; echo "0 8 * * * ~/GastuDjango/deploy/respaldo_bd.sh >> ~/respaldo_cron.log 2>&1") | crontab -
+   ```
+   08:00 UTC = 3:00 a. m. de Colombia. El script sale con código 2 si falta
+   `RESPALDO_PAR_URL` y con error si el dump o la subida fallan.
+
+**Restaurar** (descargar el `.dump` desde la consola del bucket):
+```bash
+docker compose exec -T db pg_restore -U gastu_user -d gastu_db --clean --if-exists --no-owner < gastu_AAAAMMDD_HHMM.dump
+```
+Para probar sin tocar producción, restaurarlo en una base aparte:
+```bash
+docker compose exec -T db createdb -U gastu_user gastu_prueba
+docker compose exec -T db pg_restore -U gastu_user -d gastu_prueba --no-owner < gastu_AAAAMMDD_HHMM.dump
+docker compose exec -T db psql -U gastu_user -d gastu_prueba -c "select count(*) from usuarios_usuario"
+docker compose exec -T db dropdb -U gastu_user gastu_prueba
+```
 
 ---
 
