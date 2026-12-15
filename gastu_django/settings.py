@@ -228,6 +228,11 @@ AUTH_USER_MODEL = 'usuarios.Usuario'
 
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/dashboard/'
+
+# Cuenta demo compartida (usuarios/demo.py). Se crea con
+# `python manage.py crear_cuenta_demo`. El dominio .invalid no recibe correo,
+# asi nadie puede pedir el cambio de contrasena de la cuenta.
+DEMO_EMAIL = os.getenv('DEMO_EMAIL', 'demo@gastu.invalid')
 LOGOUT_REDIRECT_URL = '/'
 
 # ──────────────────────────────────────────────────────────────
