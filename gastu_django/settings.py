@@ -115,14 +115,8 @@ WSGI_APPLICATION = 'gastu_django.wsgi.application'
 ASGI_APPLICATION = 'gastu_django.asgi.application'
 
 if os.getenv('REDIS_URL'):
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {
-                "hosts": [os.getenv('REDIS_URL')],
-            },
-        },
-    }
+    from gastu_django.canales import capa_redis
+    CHANNEL_LAYERS = capa_redis(os.getenv('REDIS_URL'))
 else:
     # Capa en memoria para desarrollo local (no requiere servidor Redis extra)
     CHANNEL_LAYERS = {
