@@ -1,5 +1,6 @@
 """Reglas del chat del agente que dependen del gateway de IA: tarea, tools y etiquetas."""
 
+import copy
 import unicodedata
 
 from .tools_schema import TOOLS
@@ -41,10 +42,33 @@ def detectar_tarea(pregunta: str) -> str:
 
 
 def tools_para(solo_acciones: bool) -> list[dict]:
-    """Todas las tools, o solo las permitidas cuando el usuario consume la reserva de acciones."""
-    if not solo_acciones:
-        return list(TOOLS)
-    return [t for t in TOOLS if t["function"]["name"] in TOOLS_RESERVA]
+    """Todas las tools, o solo las permitidas cuando el usuario consume la reserva de acciones.
+
+    La tool del plan de presupuestos lleva los nombres de las categorias de gasto: sin
+    ellos el modelo inventa nombres, el servidor responde FALTA_CATEGORIA y la consulta
+    gasta una vuelta completa mas (prompt, historial y tools otra vez).
+    """
+    tools = list(TOOLS) if not solo_acciones else [t for t in TOOLS if t["function"]["name"] in TOOLS_RESERVA]
+    return [_con_categorias_de_gasto(t) if t["function"]["name"] == TOOL_PLAN else t for t in tools]
+
+
+TOOL_PLAN = "preparar_plan_presupuestos"
+
+
+def _con_categorias_de_gasto(tool: dict) -> dict:
+    """Copia de la tool del plan con las categorias de gasto en la descripcion del campo."""
+    from categorias.models import Categoria
+
+    nombres = list(
+        Categoria.objects.filter(tipo="EGRESO", activo=True, es_sistema=False)
+        .order_by("nombre").values_list("nombre", flat=True)
+    )
+    if not nombres:
+        return tool
+    tool = copy.deepcopy(tool)
+    campo = tool["function"]["parameters"]["properties"]["filas"]["items"]["properties"]["categoria"]
+    campo["description"] = "Una de: " + ", ".join(nombres)
+    return tool
 
 
 def etiqueta_modelo(resultado, decision) -> str:
