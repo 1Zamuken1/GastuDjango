@@ -567,9 +567,18 @@
 
     if (rol === "user") {
       item.className = "agente-me";
+      if (opciones.id) item.dataset.id = opciones.id;
       item.innerHTML = `
         <div class="agente-me__burbuja">${htmlContenido}</div>
-        <span class="agente-me__hora">${h}</span>
+        <div class="agente-me__pie">
+          <button type="button" class="agente-btn-action agente-btn-copiar-me" title="Copiar mensaje" aria-label="Copiar mensaje">
+            <i data-lucide="copy"></i>
+          </button>
+          <button type="button" class="agente-btn-action agente-btn-editar-me" title="Editar mensaje" aria-label="Editar mensaje">
+            <i data-lucide="pencil"></i>
+          </button>
+          <span class="agente-me__hora">${h}</span>
+        </div>
       `;
     } else {
       // Mensaje de la IA — Directo en el lienzo sin burbuja contenedora
@@ -738,7 +747,7 @@
           m.rol === "user" ? "user" : "bot",
           contenidoHtml,
           m.hora,
-          { animo: m.animo, procedencia: m.procedencia, modelo: m.modelo_respuesta, pregunta: m.rol === "user" ? "" : ultimaPregunta }
+          { id: m.id, animo: m.animo, procedencia: m.procedencia, modelo: m.modelo_respuesta, pregunta: m.rol === "user" ? "" : ultimaPregunta }
         );
       });
     } catch (e) {
@@ -758,7 +767,7 @@
     input.value = "";
     ajustarAltura();
 
-    agregarMensaje("user", escaparHTML(texto));
+    var burbujaUsuario = agregarMensaje("user", escaparHTML(texto));
     setTyping(true, "Consultando tus finanzas");
 
     try {
@@ -777,6 +786,7 @@
       }
       const data = await res.json();
       setTyping(false);
+      if (data.id_usuario) burbujaUsuario.dataset.id = data.id_usuario;
 
       var respuestaHtml = "";
       if (data.bloques && Array.isArray(data.bloques)) {
@@ -856,6 +866,76 @@
     }
   });
 
+  // ── Edición de mensajes propios ───────────────────────────────────
+  // Al guardar se borran en el servidor ese mensaje y todo lo posterior, y el texto
+  // editado se envía de nuevo como una pregunta normal.
+  function abrirEdicion(item) {
+    if (!item || esperandoRespuesta || item.classList.contains("is-editando")) return;
+    var burbuja = item.querySelector(".agente-me__burbuja");
+    var original = (burbuja.innerText || "").trim();
+
+    var editor = document.createElement("form");
+    editor.className = "agente-me__editor";
+    editor.innerHTML = `
+      <textarea class="agente-me__editor-texto" maxlength="1000" aria-label="Editar mensaje" rows="2"></textarea>
+      <div class="agente-me__editor-botones">
+        <button type="button" class="agente-me__editor-cancelar">Cancelar</button>
+        <button type="submit" class="agente-me__editor-guardar">Guardar y enviar</button>
+      </div>
+    `;
+    var area = editor.querySelector("textarea");
+    area.value = original;
+    item.classList.add("is-editando");
+    burbuja.after(editor);
+
+    function cerrar() {
+      editor.remove();
+      item.classList.remove("is-editando");
+    }
+    function ajustar() {
+      area.style.height = "auto";
+      area.style.height = Math.min(area.scrollHeight, 220) + "px";
+    }
+
+    area.addEventListener("input", ajustar);
+    area.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { ev.preventDefault(); cerrar(); }
+      else if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); editor.requestSubmit(); }
+    });
+    editor.querySelector(".agente-me__editor-cancelar").addEventListener("click", cerrar);
+    editor.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      var texto = area.value.trim();
+      if (!texto) return;
+      if (texto === original) { cerrar(); return; }
+      if (esperandoRespuesta) return;
+      var guardar = editor.querySelector(".agente-me__editor-guardar");
+      guardar.disabled = true;
+      try {
+        if (item.dataset.id) {
+          const res = await fetch("/api/agente/chat/" + encodeURIComponent(item.dataset.id) + "/editar/", {
+            method: "POST",
+            headers: { "X-CSRFToken": getCsrfToken() },
+          });
+          const data = await res.json().catch(function () { return {}; });
+          if (!res.ok || !data.ok) throw new Error(data.error || "No se pudo editar el mensaje.");
+        }
+      } catch (err) {
+        guardar.disabled = false;
+        if (window.GastuAlerts && window.GastuAlerts.toastError) window.GastuAlerts.toastError(err.message);
+        return;
+      }
+      // Se quitan de la vista el mensaje editado y todo lo que vino después.
+      while (item.nextElementSibling) item.nextElementSibling.remove();
+      item.remove();
+      enviarMensaje(texto);
+    });
+
+    ajustar();
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  }
+
   // ── Botón Limpiar con GastuAlerts (SweetAlert2) ────────────────────
   btnLimpiar.addEventListener("click", async () => {
     let confirmado = true;
@@ -925,6 +1005,28 @@
           });
         }
       }
+      return;
+    }
+
+    // 1b. Copiar o editar un mensaje propio
+    var btnCopiarMe = e.target.closest(".agente-btn-copiar-me");
+    if (btnCopiarMe) {
+      var burbujaMe = btnCopiarMe.closest(".agente-me")?.querySelector(".agente-me__burbuja");
+      if (burbujaMe && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText((burbujaMe.innerText || "").trim()).then(function() {
+          if (window.GastuAlerts && window.GastuAlerts.toastSuccess) {
+            window.GastuAlerts.toastSuccess("Mensaje copiado al portapapeles.");
+          }
+        }).catch(function(err) {
+          console.warn("[GASTU] Error al copiar:", err);
+        });
+      }
+      return;
+    }
+
+    var btnEditarMe = e.target.closest(".agente-btn-editar-me");
+    if (btnEditarMe) {
+      abrirEdicion(btnEditarMe.closest(".agente-me"));
       return;
     }
 
