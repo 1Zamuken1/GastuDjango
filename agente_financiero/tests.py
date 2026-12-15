@@ -1012,11 +1012,11 @@ class TestHardeningRedTeamingIA:
         assert all("ACCIONES" not in m["content"] for m in capturado["mensajes"] if m["role"] == "assistant")
 
     def test_prompt_prohibe_pedir_ids_y_cabe_en_el_plan_gratuito(self, usuario):
-        from agente_financiero.tools_schema import TOOLS
+        from agente_financiero.chat_ia import tools_para
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
         assert "Nunca pidas un id" in sistema
         # Estimacion conservadora (3,5 caracteres por token). Protege el TPM del plan gratuito; medido 3.229 + ~5 % de margen.
-        assert (len(sistema) + len(json.dumps(TOOLS, ensure_ascii=False))) / 3.5 < TOPE_TOKENS
+        assert (len(sistema) + len(json.dumps(tools_para(False), ensure_ascii=False))) / 3.5 < TOPE_TOKENS
 
     def test_prompt_describe_cuando_usar_las_tools_de_presupuestos_ahorros_y_programaciones(self, usuario):
         sistema = construir_prompt(RecolectorDatos(usuario).recolectar_todo(), "hola")[0]["content"]
@@ -1337,6 +1337,23 @@ def test_tool_plan_crea_una_tarjeta_con_detalle(usuario, cats_plan):
     assert accion.tipo == AccionPendiente.Tipo.APLICAR_PLAN_PRESUPUESTOS
     assert len(accion.datos["filas"]) == 2
     assert not Presupuesto.objects.filter(usuario=usuario).exists()
+
+
+def test_tool_del_plan_lista_las_categorias_de_gasto(cats_plan):
+    """Con los nombres a la vista el modelo acierta a la primera y no gasta una vuelta en FALTA_CATEGORIA."""
+    from agente_financiero.chat_ia import tools_para
+    from agente_financiero.tools_schema import TOOLS
+    Categoria.objects.create(nombre="Interna", tipo="EGRESO", es_sistema=True)
+    Categoria.objects.get_or_create(nombre="Salario", tipo="INGRESO")
+
+    for solo_acciones in (False, True):
+        plan = next(t for t in tools_para(solo_acciones) if t["function"]["name"] == "preparar_plan_presupuestos")
+        descripcion = plan["function"]["parameters"]["properties"]["filas"]["items"]["properties"]["categoria"]["description"]
+        assert "Transporte" in descripcion and "Salud" in descripcion
+        assert "Interna" not in descripcion and "Salario" not in descripcion
+    # La lista se arma en cada consulta: el esquema compartido no se toca.
+    original = next(t for t in TOOLS if t["function"]["name"] == "preparar_plan_presupuestos")
+    assert "description" not in original["function"]["parameters"]["properties"]["filas"]["items"]["properties"]["categoria"]
 
 
 def test_plan_con_filas_sin_categoria_no_crea_tarjeta_y_devuelve_lista(usuario, cats_plan):
