@@ -97,7 +97,7 @@ class ChatView(View):
         mensajes = list(
             MensajeChat.objects.filter(usuario=request.user)
             .order_by("-creado_en")
-            .values("rol", "contenido", "bloques", "animo", "procedencia", "modelo_respuesta", "creado_en")[:MAX_HISTORIAL_RESPUESTA]
+            .values("id", "rol", "contenido", "bloques", "animo", "procedencia", "modelo_respuesta", "creado_en")[:MAX_HISTORIAL_RESPUESTA]
         )
         mensajes.reverse()
         _estado_tarjetas(request.user, mensajes)
@@ -105,6 +105,7 @@ class ChatView(View):
             "ok": True,
             "mensajes": [
                 {
+                    "id": m["id"],
                     "rol": m["rol"],
                     "contenido": m["contenido"],
                     "bloques": m["bloques"],
@@ -206,7 +207,7 @@ class ChatView(View):
                 bloques=bloques or None, animo=animo, procedencia=procedencia,
                 modelo_respuesta=modelo,
             )
-            datos_respuesta = {"ok": True, "respuesta": respuesta, "modelo": modelo}
+            datos_respuesta = {"ok": True, "respuesta": respuesta, "modelo": modelo, "id_usuario": msg_usuario.pk}
             if bloques:
                 datos_respuesta.update({"bloques": bloques, "animo": animo, "procedencia": procedencia})
             return JsonResponse(datos_respuesta)
@@ -228,7 +229,7 @@ class ChatView(View):
                 MensajeChat.objects.create(
                     usuario=request.user, rol="bot", contenido=txt_resp, bloques=bloques_tj, animo="normal",
                 )
-                return JsonResponse({"ok": True, "respuesta": txt_resp, "bloques": bloques_tj, "animo": "normal"})
+                return JsonResponse({"ok": True, "respuesta": txt_resp, "bloques": bloques_tj, "animo": "normal", "id_usuario": msg_usuario.pk})
 
             # Respaldo determinista si la consulta es sobre presupuestos o movimientos.
             bloques_fb, animo_fb, proc_fb = detectar_y_ensamblar_bloques(request.user, pregunta, respuesta_llm=None)
@@ -242,7 +243,7 @@ class ChatView(View):
                 )
                 return JsonResponse({
                     "ok": True, "respuesta": MSG_SIN_ASISTENTE,
-                    "bloques": bloques, "animo": animo, "procedencia": proc_fb,
+                    "bloques": bloques, "animo": animo, "procedencia": proc_fb, "id_usuario": msg_usuario.pk,
                 })
             if bloques_fb:
                 txt_resp = bloques_fb[0]["texto"]
@@ -252,7 +253,7 @@ class ChatView(View):
                 )
                 return JsonResponse({
                     "ok": True, "respuesta": txt_resp,
-                    "bloques": bloques_fb, "animo": animo_fb, "procedencia": proc_fb,
+                    "bloques": bloques_fb, "animo": animo_fb, "procedencia": proc_fb, "id_usuario": msg_usuario.pk,
                 })
 
             msg_usuario.delete()
@@ -260,7 +261,7 @@ class ChatView(View):
 
     def _responder_sin_cupo(self, usuario, pregunta):
         """Sin cupo: se guarda la conversacion y se responde con el respaldo sin IA."""
-        MensajeChat.objects.create(usuario=usuario, rol="user", contenido=pregunta)
+        msg_usuario = MensajeChat.objects.create(usuario=usuario, rol="user", contenido=pregunta)
         bloques_fb, animo_fb, proc_fb = detectar_y_ensamblar_bloques(usuario, pregunta, respuesta_llm=None)
         bloques = [{"tipo": "texto", "texto": MSG_SIN_CUPO}] + list(bloques_fb or [])
         animo = animo_fb or "normal"
@@ -270,7 +271,7 @@ class ChatView(View):
         )
         return JsonResponse({
             "ok": True, "respuesta": MSG_SIN_CUPO,
-            "bloques": bloques, "animo": animo, "procedencia": proc_fb,
+            "bloques": bloques, "animo": animo, "procedencia": proc_fb, "id_usuario": msg_usuario.pk,
         })
 
 
@@ -281,6 +282,24 @@ class LimpiarChatView(View):
         """Borra todo el historial del usuario."""
         eliminados, _ = MensajeChat.objects.filter(usuario=request.user).delete()
         return JsonResponse({"ok": True, "eliminados": eliminados})
+
+
+@login_required
+@require_POST
+def editar_mensaje_view(request, pk):
+    """Prepara la edicion de un mensaje propio: lo borra junto con todo lo posterior.
+
+    El cliente reenvia despues el texto editado por el flujo normal del chat, que es
+    el que cobra el cupo. Las acciones que el agente dejo sin confirmar se cancelan,
+    porque pueden venir de las respuestas que se borran.
+    """
+    msg = MensajeChat.objects.filter(pk=pk, usuario=request.user, rol="user").first()
+    if msg is None:
+        return JsonResponse({"ok": False, "error": "Ese mensaje ya no existe."}, status=404)
+    posteriores = MensajeChat.objects.filter(usuario=request.user, creado_en__gte=msg.creado_en)
+    eliminados, _ = posteriores.delete()
+    acciones.reemplazar_pendientes(request.user)
+    return JsonResponse({"ok": True, "eliminados": eliminados})
 
 
 @login_required

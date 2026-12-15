@@ -507,6 +507,51 @@ class TestChatAPI:
         assert r.json()["eliminados"] == 1
 
 
+
+class TestEditarMensaje:
+    """Editar un mensaje propio borra ese mensaje y todo lo posterior; el cliente reenvia el texto."""
+
+    def _conversacion(self, usuario):
+        base = timezone.now()
+        msgs = []
+        for i, (rol, texto) in enumerate([("user", "uno"), ("bot", "r1"), ("user", "dos"), ("bot", "r2")]):
+            m = MensajeChat.objects.create(usuario=usuario, rol=rol, contenido=texto)
+            MensajeChat.objects.filter(pk=m.pk).update(creado_en=base + timedelta(seconds=i))
+            msgs.append(m)
+        return msgs
+
+    def test_borra_el_mensaje_y_lo_posterior_y_cancela_acciones(self, client_auto, usuario):
+        uno, r1, dos, r2 = self._conversacion(usuario)
+        accion = AccionPendiente.objects.create(
+            usuario=usuario, token="tok-editar", tipo=AccionPendiente.Tipo.CREAR_MOVIMIENTO,
+            resumen="x", expira_en=timezone.now() + timedelta(minutes=10),
+        )
+        r = client_auto.post(f"/api/agente/chat/{dos.pk}/editar/")
+        assert r.status_code == 200 and r.json()["eliminados"] == 2
+        assert list(MensajeChat.objects.filter(usuario=usuario).order_by("creado_en").values_list("contenido", flat=True)) == ["uno", "r1"]
+        accion.refresh_from_db()
+        assert accion.estado == AccionPendiente.Estado.CANCELADA
+
+    def test_se_puede_editar_el_primer_mensaje(self, client_auto, usuario):
+        uno, *_ = self._conversacion(usuario)
+        assert client_auto.post(f"/api/agente/chat/{uno.pk}/editar/").json()["eliminados"] == 4
+
+    def test_no_edita_mensajes_ajenos_ni_del_bot(self, client_auto, usuario):
+        _, r1, _, _ = self._conversacion(usuario)
+        otro = Usuario.objects.create_user(email="otro@example.com", password="pass1234", username="otro")
+        ajeno = MensajeChat.objects.create(usuario=otro, rol="user", contenido="mio")
+        assert client_auto.post(f"/api/agente/chat/{ajeno.pk}/editar/").status_code == 404
+        assert client_auto.post(f"/api/agente/chat/{r1.pk}/editar/").status_code == 404
+        assert MensajeChat.objects.count() == 5
+
+    def test_get_del_historial_trae_ids(self, client_auto, usuario):
+        uno, *_ = self._conversacion(usuario)
+        assert client_auto.get("/api/agente/chat/").json()["mensajes"][0]["id"] == uno.pk
+
+    def test_solo_post(self, client_auto, usuario):
+        uno, *_ = self._conversacion(usuario)
+        assert client_auto.get(f"/api/agente/chat/{uno.pk}/editar/").status_code == 405
+
 # ── API Alertas ───────────────────────────────────────────────────────────────
 
 class TestAlertasAPI:
