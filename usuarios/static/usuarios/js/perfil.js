@@ -741,7 +741,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
       } else {
         if (window.GastuAlerts) {
-          window.GastuAlerts.toastError('Por favor corrige los errores');
+          window.GastuAlerts.toastError(data.msg || 'Por favor corrige los errores');
         }
         if (data.errors) {
           for (var field in data.errors) {
